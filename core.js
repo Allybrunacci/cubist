@@ -22,7 +22,7 @@ let NO_SAVE = false;
 function freshMeta() {
   return { runs: 0, wins: 0, bestEx: 0, bestPlay: 0, bestPid: '', seen: [], critics: [], patterns: {}, unlocked: ['classic'], tips: [], history: [], twists: 0 };
 }
-function freshSettings() { return { sound: true, fast: false, map: true, theme: 'auto', motion: 'auto' }; }
+function freshSettings() { return { sound: true, fast: false, map: true, theme: 'dark', motion: 'auto', symbols: false, retro: true, pixelText: true }; }
 function loadAll() {
   let d = null;
   try { d = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { d = null; }
@@ -75,11 +75,15 @@ function finishRun(r, won) {
 
 /* ---------- look and feel ---------- */
 const reducedMotion = () => SET.motion === 'reduced' || (SET.motion === 'auto' && window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+// One look: a dark speed mat. Settings switch the scanlines and the pixel font for body text.
 function applyTheme() {
-  const dark = SET.theme === 'dark' || (SET.theme === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const root = document.documentElement;
+  root.dataset.theme = 'dark';
+  root.classList.toggle('retro', !!SET.retro);
+  root.classList.toggle('plain-text', !SET.pixelText);
+  root.classList.toggle('calm', reducedMotion());
 }
-if (window.matchMedia) { try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch (e) { /* old Safari */ } }
+if (window.matchMedia) { try { matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', applyTheme); } catch (e) { /* old Safari */ } }
 
 /* ---------- sheets ---------- */
 let SHEET = null;
@@ -115,7 +119,7 @@ function closeSheet(now) {
   if (scrim) scrim.style.opacity = '0';
   setTimeout(done, 170);
 }
-const sheetHead = (iconText, title, sub) => `<div class="sheet-head">${iconText ? `<div class="sh-icon" aria-hidden="true">${iconText}</div>` : ''}<div><h2>${esc(title)}</h2>${sub ? `<small>${sub}</small>` : ''}</div><button type="button" class="icon-btn" data-act="close" aria-label="Close">${icon('close')}</button></div>`;
+const sheetHead = (iconHtml, title, sub) => `<div class="sheet-head">${iconHtml ? `<div class="sh-icon" aria-hidden="true">${iconHtml}</div>` : ''}<div class="sh-main"><h2>${esc(title)}</h2>${sub ? `<small>${sub}</small>` : ''}</div><button type="button" class="icon-btn" data-act="close" aria-label="Close">${icon('close')}</button></div>`;
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && SHEET) { e.preventDefault(); closeSheet(); } });
 
 /* ---------- toasts ---------- */
@@ -128,7 +132,7 @@ function toast(msg, ms = 2600) {
 }
 const say = msg => { const sr = $('#sr'); if (sr) { sr.textContent = ''; setTimeout(() => { sr.textContent = msg; }, 40); } };
 
-/* ---------- sound: small synthesised blips, quiet, and they mix with your music ---------- */
+/* ---------- sound: small synthesised arcade blips, quiet, and they mix with your music ---------- */
 const AUD = { ctx: null };
 function audio() {
   if (!SET.sound) return null;
@@ -172,19 +176,26 @@ function noise(d, vol = 0.06, freq = 1800, when = 0) {
 }
 function sfx(name, k = 0) {
   if (!SET || !SET.sound) return;
+  const sq = (f, d, v = 0.035, w = 0, sl) => tone(f, d, 'square', v, w, sl);
   switch (name) {
-    case 'twist': noise(0.07, 0.09, 2400); tone(330, 0.06, 'triangle', 0.05, 0, 250); break;
-    case 'turn': noise(0.14, 0.05, 900); break;
-    case 'p': tone(520 * Math.pow(2, Math.min(k, 18) / 12), 0.08, 'sine', 0.08); break;
-    case 'm': tone(700 * Math.pow(2, Math.min(k, 18) / 12), 0.09, 'triangle', 0.07); break;
-    case 'x': tone(660, 0.07, 'square', 0.035); tone(990, 0.12, 'square', 0.035, 0.06); break;
-    case '$': case 'coin': tone(1320, 0.07, 'sine', 0.07); tone(1760, 0.12, 'sine', 0.07, 0.06); break;
-    case 'score': tone(392, 0.12, 'triangle', 0.08); tone(523, 0.12, 'triangle', 0.08, 0.08); tone(784, 0.22, 'triangle', 0.08, 0.16); break;
-    case 'peel': noise(0.16, 0.06, 3200); break;
-    case 'win': [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'triangle', 0.09, i * 0.1)); break;
-    case 'lose': [392, 349, 311, 262].forEach((f, i) => tone(f, 0.3, 'sine', 0.08, i * 0.14)); break;
-    case 'buy': tone(880, 0.06, 'triangle', 0.07); tone(1320, 0.1, 'sine', 0.06, 0.05); break;
-    case 'nope': tone(150, 0.12, 'sawtooth', 0.04); break;
-    case 'tap': tone(660, 0.04, 'sine', 0.04); break;
+    case 'twist': noise(0.06, 0.08, 2600); sq(260, 0.05, 0.025, 0, 200); break;
+    case 'turn': noise(0.12, 0.045, 900); break;
+    case 'p': sq(392 * Math.pow(2, Math.min(k, 20) / 12), 0.06, 0.03); break;
+    case 'm': tone(587 * Math.pow(2, Math.min(k, 20) / 12), 0.08, 'triangle', 0.08); break;
+    case 'x': sq(660, 0.06, 0.03); sq(990, 0.1, 0.03, 0.06); break;
+    case '$': case 'coin': sq(988, 0.06, 0.03); sq(1319, 0.16, 0.03, 0.06); break;
+    case 'score': [523, 659, 784, 1047].forEach((f, i) => sq(f, 0.09, 0.03, i * 0.06)); break;
+    case 'peel': noise(0.12, 0.05, 3400); sq(880, 0.05, 0.02, 0.02, 1400); break;
+    case 'win': [523, 659, 784, 1047, 784, 1047].forEach((f, i) => sq(f, i === 5 ? 0.3 : 0.1, 0.035, i * 0.09)); break;
+    case 'lose': [392, 370, 349, 262].forEach((f, i) => sq(f, i === 3 ? 0.4 : 0.16, 0.03, i * 0.16)); break;
+    case 'buy': sq(784, 0.05, 0.03); sq(1175, 0.09, 0.03, 0.05); break;
+    case 'sell': sq(1175, 0.05, 0.03); sq(784, 0.1, 0.03, 0.05); break;
+    case 'nope': sq(140, 0.12, 0.03); break;
+    case 'tap': sq(880, 0.025, 0.02); break;
+    case 'lift': sq(660, 0.03, 0.018, 0, 990); break;
+    case 'deal': noise(0.03, 0.03, 4200); break;
+    case 'open': noise(0.25, 0.05, 1800); [784, 988, 1319].forEach((f, i) => sq(f, 0.08, 0.025, 0.12 + i * 0.06)); break;
+    case 'boss': sq(196, 0.18, 0.035); sq(185, 0.3, 0.035, 0.2); break;
+    case 'snap': noise(0.05, 0.07, 1500); break;
   }
 }

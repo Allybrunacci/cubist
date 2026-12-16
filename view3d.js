@@ -1,6 +1,7 @@
-/* Cubist — the cube on screen: drawn on a canvas, twisted with a swipe, turned by dragging beside it.
-   The rules have already moved the stickers by the time a twist animates: the view starts the moving layer a
-   quarter turn back and eases it home, so what you see always ends on the real state. */
+/* Cubist — the cube on screen, drawn on a canvas. Drag a row or column and it follows your finger, then springs
+   into place; drag beside the cube and the whole cube turns with you and snaps to the nearest face. Idle, it sways a
+   little, like a real cube in your hand. The rules move the stickers the moment a twist counts: the view then starts
+   the moving layer where your finger left it and springs it home, so what you see always ends on the real state. */
 'use strict';
 
 const CUBIES = [];
@@ -19,6 +20,11 @@ function rotF(v, axis, ang) {
   return [x * c - y * s, x * s + y * c, z];
 }
 const ease = t => 1 - Math.pow(1 - t, 3);
+// A twist settles like a real cube: it swings a little past the turn and springs back.
+const spring = t => (t >= 1 ? 1 : 1 - Math.exp(-8 * t) * Math.cos(10 * t));
+const QUARTER = Math.PI / 2;
+// Light from the upper left, a little in front.
+const LIGHT = (() => { const v = [-0.45, 0.6, 0.66], l = Math.hypot(v[0], v[1], v[2]); return v.map(x => x / l); })();
 const SYM_PATHS = {};
 function symPath(name) {
   if (!SYM_PATHS[name]) {
@@ -37,22 +43,36 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 class CubeView {
-  constructor(canvas, host) {
+  // opts.idle: sway gently while nobody's touching it. opts.showcase: the title screen's cube, which spins on its own.
+  constructor(canvas, host, opts = {}) {
     this.cv = canvas;
     this.ctx = canvas.getContext('2d');
     this.host = host;
+    this.opts = opts;
+    this.shadow = 'rgba(0,0,0,.34)';
     this.anim = null;
+    this.live = null;
     this.peel = null;
     this.raf = 0;
     this.yaw = -26 * Math.PI / 180;
     this.pitch = 20 * Math.PI / 180;
-    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
-    this.C = [cy, 0, sy, sp * sy, cp, -sp * cy, -cp * sy, sp, cp * cy];
-    this.bind();
+    this.tilt = [0, 0];
+    this.spin = 0;
+    this.fling = 0;
+    this.camera();
+    if (opts.showcase) this.bindShowcase(); else this.bind();
     this.resize();
     if (window.ResizeObserver) { this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(canvas); }
+    if (opts.idle || opts.showcase) this.startIdle();
   }
-  destroy() { if (this.ro) this.ro.disconnect(); cancelAnimationFrame(this.raf); this.dead = true; }
+  destroy() { if (this.ro) this.ro.disconnect(); cancelAnimationFrame(this.raf); cancelAnimationFrame(this.idleRaf); this.dead = true; }
+  // The camera: a three-quarter view, plus a small sway when idle and (on the title) a slow spin.
+  camera() {
+    const yw = this.yaw + this.tilt[0] + this.spin, pt = this.pitch + this.tilt[1];
+    const cy = Math.cos(yw), sy = Math.sin(yw), cp = Math.cos(pt), sp = Math.sin(pt);
+    this.C = [cy, 0, sy, sp * sy, cp, -sp * cy, -cp * sy, sp, cp * cy];
+  }
+  setTilt(yw, pt) { this.tilt = [yw, pt]; this.camera(); this.draw(); }
   cam(v) { const C = this.C; return [C[0] * v[0] + C[1] * v[1] + C[2] * v[2], C[3] * v[0] + C[4] * v[1] + C[5] * v[2], C[6] * v[0] + C[7] * v[1] + C[8] * v[2]]; }
   // Screen position (device pixels) of a point, and screen vector of a direction.
   pt(v) { const c = this.cam(v); return [this.cx + c[0] * this.s, this.cy - c[1] * this.s]; }
@@ -65,16 +85,65 @@ class CubeView {
     this.cv.height = Math.round(r.height * this.dpr);
     this.w = this.cv.width; this.h = this.cv.height;
     // Leave room for the turn arrows above and below.
-    const pad = clamp(r.height * 0.12, 20, 46) * this.dpr;
+    const pad = (this.opts.showcase ? 6 : clamp(r.height * 0.12, 20, 46)) * this.dpr;
     this.s = Math.max(10, Math.min(this.w / 4.75, (this.h - pad * 2) / 4.3));
     this.cx = this.w / 2;
     this.cy = this.h / 2 - this.s * 0.06;
     this.draw();
   }
-  animate(type, axis, layer, dir) {
-    const fast = reducedMotion() ? 60 : (SET.fast ? 120 : 170);
-    this.anim = { type, axis, layer, dir, t0: performance.now(), dur: type === 'turn' ? fast + 50 : fast };
+  // Sway (and spin, on the title) at about 30 frames a second; nothing at all with less motion or when hidden.
+  startIdle() {
+    const t0 = performance.now();
+    let last = t0;
+    const step = now => {
+      if (this.dead) return;
+      this.idleRaf = requestAnimationFrame(step);
+      if (document.hidden || reducedMotion()) {
+        if (this.tilt[0] || this.tilt[1]) { this.tilt = [0, 0]; this.camera(); this.draw(); }
+        last = now;
+        return;
+      }
+      if (now - last < 32) return;
+      const dt = Math.min(64, now - last);
+      last = now;
+      const t = (now - t0) / 1000;
+      this.tilt = [Math.sin(t * 0.9) * 0.05, Math.sin(t * 0.63 + 1) * 0.03];
+      if (this.opts.showcase) {
+        if (!this.grab) this.spin += dt * 0.00045 + this.fling * dt / 16;
+        this.fling *= Math.pow(0.93, dt / 16);
+      }
+      this.camera();
+      if (!this.raf) this.draw(now);
+    };
+    this.idleRaf = requestAnimationFrame(step);
+  }
+  // from: where the moving part starts, as an angle away from where it ends (the real state). Default: a quarter back.
+  animate(type, axis, layer, dir, from) {
+    if (from == null) from = -dir * QUARTER;
+    if (Math.abs(from) < 1e-4) { this.anim = null; this.draw(); return; }
+    const rm = reducedMotion();
+    const base = rm ? 60 : (SET.fast ? 120 : 170) * 2.4 + (type === 'turn' ? 90 : 0);
+    const k = rm ? 1 : clamp(0.5 + 0.5 * Math.abs(from) / QUARTER, 0.5, 1.7);
+    this.anim = { type, axis, layer, from, t0: performance.now(), dur: base * k, springy: !rm };
     this.loop();
+  }
+  // Twist a layer: with a finger it starts from where the finger let go (phi), and can be more than one quarter.
+  commitTwist(axis, layer, dir, phi = 0, n = 1) {
+    let turned = 0;
+    for (let k = 0; k < n; k++) {
+      const res = this.host.onTwist && this.host.onTwist(axis, layer, dir);
+      if (!res || !res.ok) break;
+      turned += res.dir;
+    }
+    this.animate('twist', axis, layer, 0, phi - turned * QUARTER);
+    return turned;
+  }
+  commitTurn(axis, q, phi = 0) {
+    let n = 0;
+    const s = Math.sign(q);
+    for (let k = 0; k < Math.abs(q); k++) { if (this.host.onTurn && this.host.onTurn(axis, s)) n += s; else break; }
+    if (n) sfx('turn');
+    this.animate('turn', axis, 'all', 0, phi - n * QUARTER);
   }
   startPeel(old, dur) {
     this.peel = { old, t0: performance.now(), dur: reducedMotion() ? 80 : dur || 520 };
@@ -95,29 +164,31 @@ class CubeView {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.w, this.h);
     if (!st) return;
-    // a soft shadow on the table
-    ctx.save();
-    ctx.fillStyle = document.documentElement.dataset.theme === 'dark' ? 'rgba(0,0,0,.35)' : 'rgba(45,82,65,.14)';
-    ctx.beginPath(); ctx.ellipse(this.cx, this.cy + this.s * 2.25, this.s * 1.8, this.s * 0.24, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-    let ang = 0;
-    const a = this.anim;
-    if (a) {
-      const t = clamp((now - a.t0) / a.dur, 0, 1);
-      ang = -a.dir * (Math.PI / 2) * (1 - ease(t));
-      if (t >= 1) { this.anim = null; ang = 0; }
+    // a soft shadow on the mat
+    if (this.shadow) {
+      ctx.save();
+      ctx.fillStyle = this.shadow;
+      ctx.beginPath(); ctx.ellipse(this.cx, this.cy + this.s * 2.25, this.s * 1.8, this.s * 0.24, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
     }
-    const anim = this.anim;
+    // What's moving: a finger dragging, or a twist or turn springing home.
+    let mov = this.live;
+    if (!mov && this.anim) {
+      const a = this.anim;
+      const t = clamp((now - a.t0) / a.dur, 0, 1);
+      if (t >= 1) this.anim = null;
+      else mov = { type: a.type, axis: a.axis, layer: a.layer, ang: a.from * (1 - (a.springy ? spring(t) : ease(t))) };
+    }
     const M = st.orient;
     const items = CUBIES.map(cub => {
       const pv = matVec(M, cub.ph);
-      const moving = anim && (anim.type === 'turn' || pv[anim.axis] === anim.layer);
-      const rot = moving ? [anim.axis, ang] : null;
+      const moving = mov && (mov.type === 'turn' || pv[mov.axis] === mov.layer);
+      const rot = moving ? [mov.axis, mov.ang] : null;
       const c = rot ? rotF(pv, rot[0], rot[1]) : pv;
-      return { cub, pv, rot, depth: this.cam(c)[2], slab: anim && anim.type === 'twist' ? pv[anim.axis] : 0 };
+      return { cub, pv, rot, depth: this.cam(c)[2], slab: mov && mov.type === 'twist' ? pv[mov.axis] : 0 };
     });
-    if (anim && anim.type === 'twist') {
-      const zAxis = this.C[6 + anim.axis];
+    if (mov && mov.type === 'twist') {
+      const zAxis = this.C[6 + mov.axis];
       items.sort((p, q) => (p.slab * zAxis - q.slab * zAxis) || p.depth - q.depth);
     } else items.sort((p, q) => p.depth - q.depth);
     const front = new Set(viewFace(M, 'F'));
@@ -141,10 +212,18 @@ class CubeView {
       const c = it.rot ? rotF(centre, it.rot[0], it.rot[1]) : centre;
       const o = this.pt(c), R2 = this.dirv(right), D2 = this.dirv(up).map(v => -v);
       ctx.setTransform(R2[0], R2[1], D2[0], D2[1], o[0], o[1]);
-      // the cubie's body
-      ctx.fillStyle = '#2A2420';
-      roundRect(ctx, -0.5, -0.5, 1, 1, 0.1);
+      // Light from the upper left, in front: faces turned away are darker, like a real cube on a table.
+      const nc = this.cam(n);
+      const lit = Math.max(0, nc[0] * LIGHT[0] + nc[1] * LIGHT[1] + nc[2] * LIGHT[2]);
+      const shade = 0.42 * (1 - lit);
+      // the cubie's black plastic body, with a faint sheen on its edge
+      ctx.fillStyle = '#111111';
+      roundRect(ctx, -0.5, -0.5, 1, 1, 0.09);
       ctx.fill();
+      ctx.strokeStyle = `rgba(255,255,255,${(0.05 + 0.07 * lit).toFixed(3)})`;
+      ctx.lineWidth = 0.025;
+      roundRect(ctx, -0.475, -0.475, 0.95, 0.95, 0.08);
+      ctx.stroke();
       if (slot == null) continue;
       const id = st.cube[slot];
       const s = id == null ? null : st.coll[id];
@@ -153,26 +232,29 @@ class CubeView {
       if (this.peel && cell >= 0 && this.peel.old.has(cell)) {
         const t = this.peelT;
         if (t < 0.5) { shown = this.peel.old.get(cell); scale = 1 - t * 0.9; alpha = 1 - t * 2; }
-        else { scale = 0.55 + (t - 0.5) * 0.9; alpha = (t - 0.5) * 2; }
+        else { const u = (t - 0.5) * 2; scale = 0.55 + 0.45 * spring(u); alpha = u; }
       }
       ctx.save();
       ctx.globalAlpha = alpha;
       if (scale !== 1) ctx.scale(scale, scale);
+      const hlOn = cell >= 0 && st.hl && st.hl.size > 0;
       this.drawSticker(shown, {
         hidden: st.mystic && !front.has(slot),
-        hl: cell >= 0 && st.hl && st.hl.has(cell),
+        hl: hlOn && st.hl.has(cell),
+        dim: hlOn && !st.hl.has(cell) ? 0.3 : 0,
         sel: cell >= 0 && st.sel ? st.sel.indexOf(cell) : -1,
         snob: st.snob,
+        shade,
       });
       ctx.restore();
     }
   }
   drawSticker(s, o) {
     const ctx = this.ctx;
-    const r = 0.13, w = 0.82;
+    const r = 0.09, w = 0.86;
     if (!s) {
       ctx.setLineDash([0.08, 0.07]);
-      ctx.strokeStyle = 'rgba(236,237,232,.35)';
+      ctx.strokeStyle = 'rgba(255,255,255,.32)';
       ctx.lineWidth = 0.035;
       roundRect(ctx, -w / 2, -w / 2, w, w, r);
       ctx.stroke();
@@ -192,24 +274,27 @@ class CubeView {
         ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 0.8, (i / 6) * Math.PI * 2 - Math.PI / 2, ((i + 1) / 6) * Math.PI * 2 - Math.PI / 2); ctx.closePath(); ctx.fill();
       }
     } else {
-      ctx.fillStyle = k === 'hidden' ? '#6E675F' : k === 'stone' ? STONE.hex : col.hex;
+      ctx.fillStyle = k === 'hidden' ? '#4A4A48' : k === 'stone' ? STONE.hex : col.hex;
       ctx.fillRect(-0.5, -0.5, 1, 1);
     }
-    const g = ctx.createLinearGradient(-0.4, -0.4, 0.3, 0.4);
-    g.addColorStop(0, 'rgba(255,255,255,.22)'); g.addColorStop(0.55, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,.08)');
+    // a glossy sticker: a soft sheen across the top
+    const g = ctx.createLinearGradient(-0.43, -0.43, 0.2, 0.43);
+    g.addColorStop(0, 'rgba(255,255,255,.26)'); g.addColorStop(0.42, 'rgba(255,255,255,.06)'); g.addColorStop(0.43, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,.06)');
     ctx.fillStyle = g;
     ctx.fillRect(-0.5, -0.5, 1, 1);
+    if (o.shade) { ctx.fillStyle = `rgba(0,0,0,${o.shade.toFixed(3)})`; ctx.fillRect(-0.5, -0.5, 1, 1); }
     if (k === 'stone') {
-      ctx.fillStyle = '#7E786F';
+      ctx.fillStyle = '#77746E';
       for (const [x, y, rr] of [[-0.2, -0.16, 0.05], [0.16, 0.16, 0.06], [-0.22, 0.2, 0.03], [0.24, -0.06, 0.03]]) { ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.fill(); }
     }
     if (k === 'glass') {
       ctx.fillStyle = 'rgba(255,255,255,.4)';
       ctx.beginPath(); ctx.moveTo(-0.42, -0.1); ctx.lineTo(-0.1, -0.42); ctx.lineTo(0.12, -0.42); ctx.lineTo(-0.42, 0.12); ctx.closePath(); ctx.fill();
     }
+    if (o.dim) { ctx.fillStyle = `rgba(0,0,0,${o.dim})`; ctx.fillRect(-0.5, -0.5, 1, 1); }
     ctx.restore();
-    // the colour's symbol
-    if (k !== 'hidden' && k !== 'stone') {
+    // the colour's symbol, if you've switched symbols on (a wild sticker always shows its star)
+    if (k !== 'hidden' && k !== 'stone' && (k === 'wild' || SET.symbols)) {
       const sym = symPath(k === 'wild' ? 'star' : col.sym);
       ctx.save();
       ctx.translate(-0.29, -0.29);
@@ -247,9 +332,10 @@ class CubeView {
     if (o.sel >= 0) {
       ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 0.08; ctx.setLineDash([0.1, 0.07]);
       roundRect(ctx, -w / 2 - 0.03, -w / 2 - 0.03, w + 0.06, w + 0.06, r + 0.03); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = '#E28F01'; ctx.beginPath(); ctx.arc(-0.3, -0.3, 0.14, 0, 7); ctx.fill();
+      ctx.fillStyle = '#FFC93D'; ctx.beginPath(); ctx.arc(-0.3, -0.3, 0.14, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#0B0D10'; ctx.lineWidth = 0.03; ctx.stroke();
       ctx.save(); ctx.translate(-0.3, -0.29); ctx.scale(0.01, 0.01);
-      ctx.fillStyle = '#2B1800'; ctx.font = '700 20px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#1A1200'; ctx.font = '700 20px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(String(o.sel + 1), 0, 0);
       ctx.restore();
     }
@@ -293,34 +379,44 @@ class CubeView {
     const r = this.cv.getBoundingClientRect();
     return [r.left + p[0] / this.dpr, r.top + p[1] / this.dpr];
   }
+  /* ---------- fingers ---------- */
   bind() {
     const cv = this.cv;
     cv.addEventListener('pointerdown', e => {
       if (this.ptr) return;
       const r = cv.getBoundingClientRect();
-      const x = e.clientX - r.left, y = e.clientY - r.top;
-      this.ptr = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), hit: this.hitAt(x, y), done: false };
+      const now = performance.now();
+      this.ptr = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: now, hit: this.hitAt(e.clientX - r.left, e.clientY - r.top), mode: null, hist: [[now, e.clientX, e.clientY]] };
       try { cv.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
       audio();
     });
     cv.addEventListener('pointermove', e => {
       const p = this.ptr;
-      if (!p || p.id !== e.pointerId || p.done) return;
+      if (!p || p.id !== e.pointerId) return;
+      p.hist.push([performance.now(), e.clientX, e.clientY]);
+      if (p.hist.length > 10) p.hist.shift();
       const dx = e.clientX - p.x0, dy = e.clientY - p.y0;
-      if (Math.hypot(dx, dy) < 14) return;
-      p.done = true;
-      if (p.hit) this.swipe(p.hit, dx, dy); else this.drag(dx, dy);
+      if (!p.mode) {
+        if (Math.hypot(dx, dy) < 10) return;
+        if (this.host.dragOk && !this.host.dragOk()) { p.mode = 'none'; if (this.host.refuse) this.host.refuse(); return; }
+        p.mode = p.hit ? this.grabLayer(p, dx, dy) : this.grabCube(p, dx, dy);
+        this.anim = null;
+      }
+      if (p.mode !== 'none') this.follow(p, dx, dy);
     });
     const end = e => {
       const p = this.ptr;
       if (!p || p.id !== e.pointerId) return;
       this.ptr = null;
-      if (!p.done && e.type === 'pointerup' && performance.now() - p.t0 < 700 && p.hit && this.host.onTap) this.host.onTap(p.hit);
+      if (!p.mode) { if (e.type === 'pointerup' && performance.now() - p.t0 < 700 && p.hit && this.host.onTap) this.host.onTap(p.hit); return; }
+      if (p.mode !== 'none') this.letGo(p, e.type === 'pointercancel');
     };
     cv.addEventListener('pointerup', end);
     cv.addEventListener('pointercancel', end);
   }
-  swipe(hit, dx, dy) {
+  // A finger on a sticker: the row or column across the way it's moving.
+  grabLayer(p, dx, dy) {
+    const hit = p.hit;
     let best = null;
     for (let ax = 0; ax < 3; ax++) {
       if (hit.n[ax] !== 0) continue;
@@ -330,16 +426,78 @@ class CubeView {
         const s2 = this.dirv(d);
         const len = Math.hypot(s2[0], s2[1]) || 1;
         const score = (dx * s2[0] + dy * s2[1]) / len;
-        if (!best || score > best.score) best = { d, score };
+        if (!best || score > best.score) best = { d, score, u: [s2[0] / len, s2[1] / len], len };
       }
     }
     const a = cross(hit.n, best.d);
-    const axis = a.findIndex(v => v !== 0);
-    this.host.onTwist(axis, hit.pv[axis], a[axis]);
+    p.axis = a.findIndex(v => v !== 0);
+    p.layer = hit.pv[p.axis];
+    p.sign = a[p.axis];
+    p.u = best.u;
+    // a quarter turn is about two stickers' travel under your finger
+    p.lq = (best.len / this.dpr) * 2.1;
+    p.block = this.host.blocked ? this.host.blocked(p.axis, p.layer) : '';
+    return 'layer';
   }
-  drag(dx, dy) {
-    if (Math.abs(dx) > Math.abs(dy)) this.host.onTurn(1, dx > 0 ? 1 : -1);
-    else this.host.onTurn(0, dy > 0 ? 1 : -1);
+  // A finger beside the cube: the whole cube, left and right or up and down.
+  grabCube(p, dx, dy) {
+    const across = Math.abs(dx) > Math.abs(dy);
+    p.axis = across ? 1 : 0;
+    p.u = across ? [1, 0] : [0, 1];
+    p.sign = 1;
+    p.lq = (this.s / this.dpr) * 3;
+    return 'cube';
+  }
+  follow(p, dx, dy) {
+    const L = dx * p.u[0] + dy * p.u[1];
+    let ang = (L / p.lq) * QUARTER * p.sign;
+    if (p.mode === 'layer') {
+      // a layer that can't turn only gives a little
+      if (p.block) ang = 0.14 * Math.tanh(ang / 0.14);
+      ang = clamp(ang, -Math.PI, Math.PI);
+      this.live = { type: 'twist', axis: p.axis, layer: p.layer, ang };
+    } else this.live = { type: 'turn', axis: p.axis, layer: 'all', ang: clamp(ang, -Math.PI, Math.PI) };
+    if (!this.raf) this.draw();
+  }
+  letGo(p, cancelled) {
+    const live = this.live;
+    this.live = null;
+    if (!live) return;
+    // how fast the finger was going along its line, over the last tenth of a second or so
+    const h = p.hist, last = h[h.length - 1];
+    let first = h[0];
+    for (const q of h) if (last[0] - q[0] <= 100) { first = q; break; }
+    const dt = Math.max(1, last[0] - first[0]);
+    const v = (((last[1] - first[1]) * p.u[0] + (last[2] - first[2]) * p.u[1]) / dt) / p.lq * QUARTER * p.sign;
+    let q = Math.round(live.ang / QUARTER);
+    if (!q && (Math.abs(live.ang) > QUARTER * 0.28 || (Math.abs(v) > 0.004 && Math.sign(v) === Math.sign(live.ang) && Math.abs(live.ang) > 0.05))) q = Math.sign(live.ang);
+    if (cancelled) q = 0;
+    q = clamp(q, -2, 2);
+    if (p.mode === 'layer') {
+      if (p.block || !q) {
+        if (p.block && Math.abs(live.ang) > 0.05 && !cancelled && this.host.onTwist) this.host.onTwist(p.axis, p.layer, Math.sign(live.ang));
+        this.animate('twist', p.axis, p.layer, 0, live.ang);
+        return;
+      }
+      this.commitTwist(p.axis, p.layer, Math.sign(q), live.ang, Math.abs(q));
+    } else this.commitTurn(p.axis, q, live.ang);
+  }
+  // The title screen's cube: drag it round, give it a spin.
+  bindShowcase() {
+    const cv = this.cv;
+    let g = null;
+    cv.addEventListener('pointerdown', e => { g = { x: e.clientX, t: performance.now(), v: 0 }; this.grab = true; this.fling = 0; try { cv.setPointerCapture(e.pointerId); } catch (err) { /* fine */ } });
+    cv.addEventListener('pointermove', e => {
+      if (!g) return;
+      const now = performance.now(), dx = e.clientX - g.x;
+      g.v = dx / Math.max(1, now - g.t); g.x = e.clientX; g.t = now;
+      this.spin += dx * 0.012;
+      this.camera();
+      this.draw();
+    });
+    const up = () => { if (g) this.fling = clamp(g.v * 0.012 * 16, -0.25, 0.25); g = null; this.grab = false; };
+    cv.addEventListener('pointerup', up);
+    cv.addEventListener('pointercancel', up);
   }
 }
 
@@ -361,32 +519,32 @@ function drawNet(canvas, st, cssW, cssH, opts = {}) {
       const id = st.cube[slot];
       const s = id == null ? null : st.coll[id];
       const x = ox + (fx * 3 + (i % 3)) * cs, y = oy + (fy * 3 + Math.floor(i / 3)) * cs;
-      ctx.fillStyle = '#2A2420';
+      ctx.fillStyle = '#0B0D10';
       ctx.fillRect(x, y, cs, cs);
       let ci = s ? s.c : 0;
       if (s && st.snob && ci === st.snob[1]) ci = st.snob[0];
-      ctx.fillStyle = !s ? '#2A2420' : hidden ? '#6E675F' : s.k === 'stone' ? STONE.hex : s.k === 'wild' ? '#FFFFFF' : COLOURS[ci].hex;
+      ctx.fillStyle = !s ? '#0B0D10' : hidden ? '#4A525C' : s.k === 'stone' ? STONE.hex : s.k === 'wild' ? '#FFFFFF' : COLOURS[ci].hex;
       const pad = Math.max(0.5, cs * 0.08);
       ctx.fillRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2);
       if (s && !hidden && s.k === 'wild') { ctx.fillStyle = COLOURS[5].hex; ctx.fillRect(x + cs / 2, y + pad, cs / 2 - pad, cs - pad * 2); }
       if (opts.symbols && s && !hidden && s.k !== 'stone' && cs >= 18) {
         const sym = symPath(s.k === 'wild' ? 'star' : COLOURS[ci].sym);
         ctx.save(); ctx.translate(x + cs * 0.2, y + cs * 0.2); ctx.scale(cs * 0.006, cs * 0.006);
-        const ink = s.k === 'wild' ? '#2A2420' : COLOURS[ci].ink;
+        const ink = s.k === 'wild' ? '#0B0D10' : COLOURS[ci].ink;
         if (sym.f) { ctx.fillStyle = ink; ctx.globalAlpha = 0.75; ctx.fill(sym.f); }
         if (sym.s) { const cut = sym.f && !sym.ink; ctx.strokeStyle = cut ? COLOURS[ci].hex : ink; ctx.lineWidth = cut ? 5 : sym.f ? 6 : 9; ctx.lineCap = 'round'; ctx.stroke(sym.s); }
         ctx.restore();
         if (s.k !== 'plain') { ctx.fillStyle = s.k === 'gold' ? '#E7B43A' : s.k === 'glass' ? '#FFFFFF' : s.k === 'lucky' ? '#2F7A4F' : '#3D3550'; ctx.beginPath(); ctx.arc(x + cs * 0.78, y + cs * 0.78, cs * 0.13, 0, 7); ctx.fill(); }
       }
     });
-    if (f === 'F') { ctx.strokeStyle = '#E28F01'; ctx.lineWidth = Math.max(1.5, cs * 0.12); ctx.strokeRect(ox + fx * 3 * cs, oy + fy * 3 * cs, cs * 3, cs * 3); }
+    if (f === 'F') { ctx.strokeStyle = '#FFD400'; ctx.lineWidth = Math.max(1.5, cs * 0.12); ctx.strokeRect(ox + fx * 3 * cs, oy + fy * 3 * cs, cs * 3, cs * 3); }
     if (opts.labels) {
       const label = { U: 'Top', L: 'Left', F: 'Front', R: 'Right', B: 'Back', D: 'Bottom' }[f];
       const fs = Math.max(10, Math.round(cs * 0.4));
       ctx.font = `700 ${fs}px system-ui, sans-serif`;
       const tw = ctx.measureText(label).width;
       const lx = ox + fx * 3 * cs + 3, ly = oy + fy * 3 * cs + 3;
-      ctx.fillStyle = 'rgba(20,20,18,.72)';
+      ctx.fillStyle = 'rgba(11,13,16,.78)';
       roundRect(ctx, lx, ly, tw + 10, fs + 6, 5); ctx.fill();
       ctx.fillStyle = '#FFFFFF'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       ctx.fillText(label, lx + 5, ly + 3);

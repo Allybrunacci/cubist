@@ -1,4 +1,5 @@
-/* Cubist — a run: exhibitions, rounds, twisting, playing a face, cashing out, the shop, packs, tools and critics.
+/* Cubist — a run: eight stages of three rounds (the third a boss), twisting, playing a face, cashing out, the shop,
+   packs and tools. (In the code a stage is an "exhibition" and a boss a "critic", so saved runs still load.)
    Everything random comes from the run's own seeded generator, so a run can be saved and picked up exactly. */
 'use strict';
 
@@ -39,7 +40,7 @@ function shuffle(r, arr) {
   for (let i = arr.length - 1; i > 0; i--) { const j = rint(r, i + 1); [arr[i], arr[j]] = [arr[j], arr[i]]; }
   return arr;
 }
-const SEED_WORDS = ['OCHRE', 'UMBER', 'SIENNA', 'GESSO', 'EASEL', 'FRESCO', 'IMPASTO', 'SFUMATO', 'VELLUM', 'GOUACHE', 'TEMPERA', 'PASTEL', 'CHALK', 'INDIGO', 'CERISE', 'SAFFRON'];
+const SEED_WORDS = ['SUNE', 'TPERM', 'YPERM', 'NIKLAS', 'CROSS', 'SLICE', 'CORNER', 'EDGE', 'CENTRE', 'TWIST', 'SCRAMBLE', 'MAGLEV', 'LUBE', 'FINGERS', 'INSPECT', 'PLL'];
 function randomSeed() {
   const n = Math.floor(Math.random() * 1e6);
   return `${SEED_WORDS[n % SEED_WORDS.length]}-${String(Math.floor(n / SEED_WORDS.length) % 1000).padStart(3, '0')}`;
@@ -58,12 +59,12 @@ function mods(r) {
 const flagsOf = r => new Set(r.charms.map(c => CHARM[c.id] && CHARM[c.id].flag).filter(Boolean));
 const charmSlots = r => BASE.charmSlots + mods(r).charmSlots;
 const toolSlots = r => BASE.toolSlots + mods(r).toolSlots;
-// The critic whose rules are in force: only in the third round, and not with Thick Skin.
+// The boss whose rules are in force: only in the third round, and not with Thick Skin.
 const activeCritic = r => (r.round && r.round.critic && !flagsOf(r).has('thickskin') ? r.round.critic : null);
 const twistsLeft = r => (r.round ? Math.max(0, r.round.twists - r.round.twistsUsed) : 0);
 const stickerAt = (r, id) => (id == null ? null : r.coll[id] || null);
 const collectionSize = r => Object.keys(r.coll).length;
-// Your most-played pattern: the main pattern of each play (with Mosaic, the extra patterns that ride along don't count).
+// Your most-played pattern: the main pattern of each play (with Multi-Solve, the extra patterns that ride along don't count).
 function mostPlayed(r) {
   const counts = r.top || r.played;
   let best = null;
@@ -144,9 +145,9 @@ function twistBlocked(r, axis, layer) {
   if (r.phase !== 'round' || !r.round) return 'Not now.';
   const crit = activeCritic(r);
   if (layer === 'all') return '';
-  if (crit === 'stickler' && layer === 0) return 'The Stickler has frozen the middle layers.';
+  if (crit === 'stickler' && layer === 0) return `${CRITIC.stickler.name}: the middle layers won’t turn.`;
   if (!isFreeTwist(r, layer) && twistsLeft(r) <= 0) return 'No twists left this round. Undo one, or play.';
-  if (crit === 'collector' && !isFreeTwist(r, layer) && r.coins < 1) return 'The Collector charges $1 a twist, and you’re out of money.';
+  if (crit === 'collector' && !isFreeTwist(r, layer) && r.coins < 1) return `${CRITIC.collector.name} charges $1 a twist, and you’re out of money.`;
   return '';
 }
 function twist(r, axis, layer, dir) {
@@ -253,16 +254,16 @@ function play(r) {
   rd.playsLeft--; rd.playsMade++;
   r.coins += res.money;
   r.stats.earned += res.money;
-  // With Mosaic several patterns score at once: each of them counts as played.
+  // With Multi-Solve several patterns score at once: each of them counts as played.
   const pids = [...new Set(ev.passes.filter(p => !p.zero).map(p => p.pid))];
   if (!pids.length) pids.push(pid);
   res.pids = pids;
-  if (critic === 'taxman' && most === pid && r.coins > 0) { res.msgs.push(`The Taxman took your $${r.coins} for playing ${PAT[pid].name} again.`); r.coins = 0; }
+  if (critic === 'taxman' && most === pid && r.coins > 0) { res.msgs.push(`${CRITIC.taxman.name} took your $${r.coins}: ${PAT[pid].name} is your most-played pattern.`); r.coins = 0; }
   for (const q of pids) { r.played[q] = (r.played[q] || 0) + 1; rd.played.push(q); }
   if (!r.top) r.top = {};
   r.top[pid] = (r.top[pid] || 0) + 1;
   if (!rd.firstPid) rd.firstPid = pid;
-  if (critic === 'detractor') for (const q of pids) if ((r.levels[q] || 1) > 1) { r.levels[q]--; res.msgs.push(`The Detractor dropped ${PAT[q].name} to level ${r.levels[q]}.`); }
+  if (critic === 'detractor') for (const q of pids) if ((r.levels[q] || 1) > 1) { r.levels[q]--; res.msgs.push(`${CRITIC.detractor.name}: ${PAT[q].name} dropped to level ${r.levels[q]}.`); }
   r.stats.plays++;
   if (ev.total > r.stats.bestPlay) { r.stats.bestPlay = ev.total; r.stats.bestPid = pid; }
   // Glass can shatter after it scores.
@@ -309,7 +310,7 @@ function roundWon(r) {
   const lines = [];
   const m = mods(r);
   const interest = Math.min(Math.floor(Math.max(0, r.coins) / 5), BASE.interestCap + m.interestCap);
-  lines.push({ label: `${STAGES[r.stage].name} won`, v: STAGES[r.stage].reward });
+  lines.push({ label: r.stage === 2 ? 'Boss beaten' : `${STAGES[r.stage].name} cleared`, v: STAGES[r.stage].reward });
   if (rd.playsLeft) lines.push({ label: `${rd.playsLeft} spare play${rd.playsLeft === 1 ? '' : 's'}`, v: rd.playsLeft });
   if (interest) lines.push({ label: 'Interest ($1 for every $5)', v: interest });
   const api = runApi(r);
@@ -522,7 +523,7 @@ function useTool(r, uid, cells = []) {
   const slots = rd ? viewFace(rd.orient, 'F') : [];
   const ss = cells.map(c => r.coll[rd.cube[slots[c]]]);
   let msg = '';
-  if (t.colour != null) { for (const s of ss) { s.c = t.colour; if (s.k === 'stone' || s.k === 'wild') s.k = 'plain'; } msg = `Repainted ${ss.length} ${COLOURS[t.colour].name.toLowerCase()}.`; }
+  if (t.colour != null) { for (const s of ss) { s.c = t.colour; if (s.k === 'stone' || s.k === 'wild') s.k = 'plain'; } msg = `Re-stickered ${ss.length} ${COLOURS[t.colour].name.toLowerCase()}.`; }
   else if (t.kind) { for (const s of ss) s.k = t.kind; msg = `${ss.length === 1 ? 'Sticker is' : 'Stickers are'} now ${KINDS[t.kind].name.toLowerCase()}.`; }
   else if (inst.id === 'scraper') {
     cells.forEach(c => { const slot = slots[c]; delete r.coll[rd.cube[slot]]; rd.cube[slot] = rd.bag.length ? rd.bag.pop() : null; });

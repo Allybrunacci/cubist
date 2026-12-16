@@ -3,20 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ECEDE8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#151C18" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#142230">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Cubist">
-<meta name="description" content="Cubist: a roguelike played on a twisting cube. Twist rows to make patterns on the front face, score them, and build a run with charms.">
+<meta name="description" content="Cubist: an arcade roguelike played on a twisting cube. Twist rows to make patterns on the front face, score them, and beat the bosses with charms.">
 <title>Cubist</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/jersey10.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/dotgothic16.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<div class="mat" aria-hidden="true"></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
@@ -44,12 +46,16 @@
 <div id="sheet-root"></div>
 <div id="toast-root" aria-live="polite"></div>
 <div id="sr" class="vh" aria-live="polite"></div>
+<div class="crt" aria-hidden="true"></div>
 <script src="data.js"></script>
 <script src="cube.js"></script>
 <script src="rules.js"></script>
 <script src="run.js"></script>
 <script src="core.js"></script>
 <script src="art.js"></script>
+<script src="spritedata.js"></script>
+<script src="sprites.js"></script>
+<script src="fx.js"></script>
 <script src="view3d.js"></script>
 <script src="screens.js"></script>
 <script src="app.js"></script>

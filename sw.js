@@ -1,8 +1,9 @@
 /* Cubist — offline support. Network first, so updates show straight away, with the cache as the fallback.
    Only touches its own caches and folder, so the other apps on the same site are unaffected. */
-const CACHE = 'cubist-v1';
+const CACHE = 'cubist-v2';
 const SHELL = [
-  './', './index.html', './app.css', './data.js', './cube.js', './rules.js', './run.js', './core.js', './art.js', './view3d.js', './screens.js', './app.js',
+  './', './index.html', './app.css', './data.js', './cube.js', './rules.js', './run.js', './core.js', './art.js', './spritedata.js', './sprites.js', './fx.js',
+  './view3d.js', './screens.js', './app.js', './fonts/jersey10.woff2', './fonts/dotgothic16.woff2',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 

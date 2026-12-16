@@ -1,45 +1,81 @@
-/* Cubist — the screens: home, a new run, each exhibition, the game, cashing out, the shop, packs, the end of a run,
-   the collection book, how to play and settings. */
+/* Cubist — the screens: the title, a new run, the rounds of each stage, the game, cashing out, the shop, packs, the
+   end of a run, the collection book, how to play and settings. */
 'use strict';
 
-const UI = { screen: 'home', view: null, busy: false, skip: false, tool: null, sel: [], hl: new Set(), frozen: null, bookTab: 'charms', newCube: 'classic', coach: null };
-const EX_NAMES = ['The Corner Café', 'The Library Wall', 'The Pop-up Studio', 'The Regional Gallery', 'The Harbour Biennale', 'The Retrospective', 'The National Museum', 'The Grand Salon'];
-const exName = ex => (ex <= EXHIBITIONS ? EX_NAMES[ex - 1] : `Encore No. ${ex - EXHIBITIONS}`);
-const exLabel = ex => (ex <= EXHIBITIONS ? `Exhibition ${ex} of ${EXHIBITIONS}` : `Encore exhibition ${ex - EXHIBITIONS}`);
+const UI = {
+  screen: 'home', view: null, show: null, busy: false, skip: false, tool: null, sel: [], hl: new Set(), frozen: null,
+  bookTab: 'charms', newCube: 'classic', coach: null, pick: null, packPick: null, packFresh: false, dealKey: '',
+};
+const exName = ex => (ex <= EXHIBITIONS ? STAGE_NAMES[ex - 1] : `Rescramble ${ex - EXHIBITIONS}`);
+const exLabel = ex => (ex <= EXHIBITIONS ? `Stage ${ex} · ${STAGE_NAMES[ex - 1]}` : `Rescramble ${ex - EXHIBITIONS}`);
+const exShort = ex => (ex <= EXHIBITIONS ? `Stage ${ex} of ${EXHIBITIONS}` : `Rescramble ${ex - EXHIBITIONS}`);
+const roundLabel = st => (st === 2 ? 'Boss round' : `Round ${st + 1} of 3`);
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-const money = v => `<span class="money" aria-label="$${v}">${icon('coin')}<span class="num">${v}</span></span>`;
+const money = v => `<span class="money num" aria-label="$${v}">$<span class="mv">${v}</span></span>`;
 const shortVal = v => String(v).replace(/ (mult|points)$/, '');
+const lvl = pid => (RUN && RUN.levels[pid]) || 1;
 function mini(pid, cells) {
   const P = PAT[pid];
   const on = new Set(cells || P.cells);
   const two = pid === 'checker' ? new Set(EDGE_CELLS) : new Set();
   return `<span class="mini" aria-hidden="true">${[0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => `<i class="${two.has(i) ? 'two' : on.has(i) ? 'on' : ''}"></i>`).join('')}</span>`;
 }
-const lvl = pid => (RUN && RUN.levels[pid]) || 1;
-function pinHtml(inst) {
-  const d = CHARM[inst.id];
-  const v = d.val ? d.val(inst) : '';
-  return `<button type="button" class="pin r${d.rarity}" data-act="charm" data-uid="${inst.uid}" aria-label="${esc(d.name)}${v ? `, ${esc(v)}` : ''}"><span aria-hidden="true">${d.icon}</span>${v ? `<span class="val">${esc(shortVal(v))}</span>` : ''}</button>`;
+
+/* ---------- cards and tokens ---------- */
+const BADGE = { 1: '#5B6672', 2: '#1F6FE5', 3: '#C62F35', 4: '#8E46D9', tool: '#B35F00', alg: '#1A7A3D', pack: '#4A525C', upgrade: '#8A6200', sticker: '#4A525C', boss: '#C62F35' };
+// What a card shows for anything you can hold, buy or pick.
+function cardLook(type, id, o) {
+  if (type === 'charm') { const d = CHARM[id]; return { spr: d.spr, pal: d.rarity, rim: RARITY_RIM[d.rarity], name: d.name, text: d.text, kind: `${RARITY[d.rarity]} charm`, badge: BADGE[d.rarity] }; }
+  if (type === 'tool') { const d = TOOL[id]; return { spr: d.spr, pal: 'tool', rim: '#FF9A1F', name: d.name, text: d.text, kind: 'Tool · used once', badge: BADGE.tool }; }
+  if (type === 'study') { const d = STUDY[id]; return { spr: d.spr, pal: 1, rim: '#2EB35A', name: d.name, text: `${d.text} Now level ${lvl(d.pid)}.`, kind: `Algorithm · ${PAT[d.pid].name}`, badge: BADGE.alg }; }
+  if (type === 'pack') { const d = PACK[id]; return { spr: d.spr, pal: 'white', rim: '#0B1117', name: d.name, text: d.text, kind: 'Pack', badge: BADGE.pack, cls: 'pack pk-' + id }; }
+  if (type === 'upgrade') { const d = UPGRADE[id]; return { spr: d.spr, pal: 'gold', rim: '#FFC93D', name: d.name, text: d.text, kind: 'Upgrade · lasts all run', badge: BADGE.upgrade, cls: 'upg' }; }
+  // a sticker from a sticker pack
+  const name = o.k === 'stone' ? 'Stone sticker' : o.k === 'wild' ? 'Wild sticker' : `${KINDS[o.k].name} ${COLOURS[o.c].name.toLowerCase()} sticker`;
+  return { spr: `stk:${o.k}:${o.c}`, pal: 1, rim: '#F3F4F6', name, text: KINDS[o.k].text, kind: 'Sticker · yours for good', badge: BADGE.sticker };
 }
-const toolPin = inst => { const t = TOOL[inst.id]; return `<button type="button" class="pin tool${UI.tool === inst.uid ? ' armed' : ''}" data-act="tool" data-uid="${inst.uid}" aria-label="${esc(t.name)}"><span aria-hidden="true">${t.icon}</span></button>`; };
+function cardHtml(look, o = {}) {
+  const size = o.size || 'md';
+  const px = size === 'lg' ? 64 : size === 'sm' ? 30 : 40;
+  const data = Object.entries(o.data || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('');
+  const tag = o.price != null ? `<span class="tag${o.poor ? ' poor' : ''}">$${o.price}</span>` : '';
+  const badge = o.badge ? `<span class="badge">${esc(o.badge)}</span>` : '';
+  const cls = ['card', size, look.cls, o.lift ? 'lift' : '', o.cls].filter(Boolean).join(' ');
+  return `<button type="button" class="${cls}" style="--rim:${look.rim};--i:${o.i || 0}" data-act="${o.act}"${data} aria-label="${esc(o.label || look.name)}${o.price != null ? `, $${o.price}` : ''}">${sprImg(look.spr, look.pal, px)}${tag}${badge}</button>`;
+}
+const tokenHtml = (c, size = 'md', pal = 'boss') => `<span class="tok ${size}" aria-hidden="true">${sprImg(c.spr, pal, size === 'sm' ? 22 : 34)}</span>`;
+const isPick = (zone, i) => !!UI.pick && UI.pick.zone === zone && UI.pick.i === i;
 function trayHtml() {
   const cs = charmSlots(RUN), ts = toolSlots(RUN);
-  const freeC = cs - RUN.charms.length, freeT = ts - RUN.tools.length;
-  let h = RUN.charms.map(pinHtml).join('');
-  if (freeC > 0) h += RUN.charms.length ? `<span class="pin empty" role="img" aria-label="${plural(freeC, 'free charm slot')}"><span aria-hidden="true">+${freeC}</span></span>` : `<span class="slot-note">${plural(cs, 'charm slot')}</span>`;
+  const shop = RUN.phase === 'shop';
+  let h = RUN.charms.map((inst, i) => {
+    const d = CHARM[inst.id];
+    const v = d.val ? d.val(inst) : '';
+    return cardHtml(cardLook('charm', inst.id), { size: 'sm', act: 'charm', data: { uid: inst.uid }, badge: v ? shortVal(v) : '', i, label: `${d.name}${v ? `, now ${v}` : ''}`, lift: shop && !!UI.pick && UI.pick.zone === 'charm' && UI.pick.uid === inst.uid });
+  }).join('');
+  for (let k = RUN.charms.length; k < cs; k++) h += '<span class="slot sm" aria-hidden="true"></span>';
   h += '<span class="sep" aria-hidden="true"></span>';
-  h += RUN.tools.map(toolPin).join('');
-  if (freeT > 0) h += RUN.tools.length ? `<span class="pin empty tool" role="img" aria-label="${plural(freeT, 'free tool slot')}"><span aria-hidden="true">+${freeT}</span></span>` : `<span class="slot-note tool">${plural(ts, 'tool slot')}</span>`;
-  return `<div class="tray" id="tray" aria-label="Your charms and tools">${h}</div>`;
+  h += RUN.tools.map((inst, i) => cardHtml(cardLook('tool', inst.id), { size: 'sm', act: 'tool', data: { uid: inst.uid }, i: RUN.charms.length + i, cls: UI.tool === inst.uid ? 'armed' : '', lift: shop && !!UI.pick && UI.pick.zone === 'tool' && UI.pick.uid === inst.uid })).join('');
+  for (let k = RUN.tools.length; k < ts; k++) h += '<span class="slot sm tool" aria-hidden="true"></span>';
+  return `<div class="tray" id="tray" role="group" aria-label="Your charms, ${RUN.charms.length} of ${cs}, and tools, ${RUN.tools.length} of ${ts}">${h}</div>`;
 }
-const topBar = (title, sub) => `<div class="g-top"><button type="button" class="icon-btn" data-act="menu" aria-label="Menu">${icon('menu')}</button><div class="g-where"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div>${money(RUN ? RUN.coins : 0)}</div>`;
+const topBar = (title, sub) => `<header class="top"><button type="button" class="icon-btn" data-act="menu" aria-label="Menu">${icon('menu')}</button><div class="where"><h1 class="big">${esc(title)}</h1>${sub ? `<small>${esc(sub)}</small>` : ''}</div>${RUN && UI.screen === 'run' ? money(RUN.coins) : ''}</header>`;
 
 /* ---------- which screen ---------- */
+function screenKey() {
+  if (UI.screen !== 'run' || !RUN) return UI.screen + (UI.screen === 'book' ? UI.bookTab : '');
+  return `${RUN.phase}|${RUN.ex}|${RUN.stage}|${RUN.shop ? RUN.shop.rerolls + '/' + RUN.shop.free : ''}`;
+}
 function render() {
   closeCoach();
-  if (UI.view && !$('#cube')) { UI.view.destroy(); UI.view = null; }
+  if (UI.view) { UI.view.destroy(); UI.view = null; }
+  if (UI.show) { UI.show.destroy(); UI.show = null; }
   const app = $('#app');
   if (UI.screen === 'run' && !RUN) UI.screen = 'home';
+  const key = screenKey();
+  const fresh = key !== UI.dealKey;
+  UI.dealKey = key;
+  if (fresh) UI.pick = null;
   let html = '';
   if (UI.screen === 'home') html = scrHome();
   else if (UI.screen === 'new') html = scrNew();
@@ -48,72 +84,110 @@ function render() {
     const p = RUN.phase;
     html = p === 'intro' ? scrIntro() : p === 'round' ? scrGame() : p === 'cashout' ? scrCash() : p === 'shop' ? scrShop() : p === 'over' ? scrOver() : scrWon();
   }
-  if (UI.view) { UI.view.destroy(); UI.view = null; }
+  app.className = 'app ' + (fresh ? 'enter' : 'still') + ' scr-' + (UI.screen === 'run' ? RUN.phase : UI.screen);
   app.innerHTML = html;
-  window.scrollTo(0, 0);
+  if (fresh) window.scrollTo(0, 0);
+  if (UI.screen === 'home') mountHome();
   if (UI.screen === 'run' && RUN.phase === 'round') mountGame();
-  if (UI.screen === 'run' && RUN.phase === 'shop') { mountPack(); coachLater('shop', '.shelf', 'Charms change the rules', 'You can hold 5 at a time. Tap anything to read it before you buy.'); }
+  if (UI.screen === 'run' && RUN.phase === 'shop') { mountPack(); coachLater('shop', '.shop', 'The shop', 'Tap a card to lift it and read it, then BUY. Charms change the rules: you can hold 5 at a time.'); }
+  if (UI.screen === 'run' && RUN.phase === 'cashout' && fresh) mountCash();
+  if (UI.screen === 'run' && RUN.phase === 'won' && fresh) fxConfetti();
   saveSoon();
 }
 function go(screen) { UI.screen = screen; render(); }
 
-/* ---------- home ---------- */
+/* ---------- the title ---------- */
+// A cube part way through a solve, to spin on the title screen.
+const SHOWCASE = (() => {
+  const faceCol = [3, 5, 0, 2, 4, 1];
+  const coll = {};
+  let cube = [];
+  for (let i = 0; i < 54; i++) { coll[i] = { c: faceCol[Math.floor(i / 9)], k: 'plain' }; cube.push(i); }
+  for (const m of parseMoves("R U R' U' F")) cube = applyMove(cube, m.axis, m.layer, m.dir);
+  return { cube, orient: M_ID.slice(), coll, hl: new Set(), sel: null, snob: null, mystic: false };
+})();
 function scrHome() {
-  const st = META.runs ? `Runs ${META.runs} · Wins ${META.wins} · Best exhibition ${Math.min(META.bestEx, 99)}${META.bestPlay ? ` · Best play ${fmt(META.bestPlay)}` : ''}` : 'Twist the cube. Paint patterns. Win over the critics.';
+  const st = META.runs ? [`Runs ${META.runs}`, `Wins ${META.wins}`, `Best stage ${Math.min(META.bestEx, 99)}`, META.bestPlay ? `Best play ${fmt(META.bestPlay)}` : ''].filter(Boolean).join(' · ') : 'Twist the cube. Make patterns. Beat the bosses.';
+  const where = RUN ? `${exShort(RUN.ex)} · ${RUN.phase === 'over' ? 'run over' : RUN.phase === 'won' ? 'solved' : RUN.phase === 'shop' ? 'in the shop' : roundLabel(RUN.stage).toLowerCase()}` : '';
   return `<div class="home">
-    <div class="art">${ART.hero()}</div>
-    <h1>Cubist</h1>
-    <p class="tag">A roguelike on a twisting cube. Make patterns on the front face and build a run the critics will love.</p>
+    ${ART.logo()}
+    <p class="tagline">A roguelike on a twisting cube</p>
+    <div class="showcase"><canvas id="title-cube" aria-hidden="true"></canvas></div>
     <div class="menu">
-      ${RUN ? `<button type="button" class="btn primary big wide" data-act="continue">${icon('play')}Continue · ${esc(exLabel(RUN.ex))}</button>` : ''}
-      <button type="button" class="btn ${RUN ? '' : 'primary '}big wide" data-act="new">New run</button>
+      ${RUN ? `<button type="button" class="btn b-blue big" data-act="continue">Continue<small>${esc(where)}</small></button>` : ''}
+      <button type="button" class="btn ${RUN ? 'b-grey' : 'b-blue'} big" data-act="new">New run</button>
       <div class="row3">
-        <button type="button" class="btn" data-act="howto">${icon('help')}How to play</button>
-        <button type="button" class="btn" data-act="book">${icon('book')}Collection</button>
-        <button type="button" class="btn" data-act="settings">${icon('gear')}Settings</button>
+        <button type="button" class="btn b-grey" data-act="howto">${icon('help')}<span>How to play</span></button>
+        <button type="button" class="btn b-grey" data-act="book">${icon('book')}<span>Collection</span></button>
+        <button type="button" class="btn b-grey" data-act="settings">${icon('gear')}<span>Settings</span></button>
       </div>
     </div>
-    <p class="stats-line">${st}</p>
+    <p class="stats-line">${esc(st)}</p>
   </div>`;
+}
+function mountHome() {
+  const c = $('#title-cube');
+  if (c) UI.show = new CubeView(c, { state: () => SHOWCASE }, { showcase: true });
 }
 
 /* ---------- a new run ---------- */
 function scrNew() {
   const opts = CUBES.map(c => {
-    const open = META.unlocked.includes(c.id);
-    return `<button type="button" class="cube-opt${UI.newCube === c.id ? ' on' : ''}${open ? '' : ' locked'}" data-act="pickcube" data-id="${c.id}" aria-pressed="${UI.newCube === c.id}" ${open ? '' : 'aria-disabled="true"'}>
-      <span class="co-icon" aria-hidden="true">${open ? c.icon : icon('lock')}</span><span class="co-main"><b>${esc(c.name)}</b><small>${esc(open ? c.text : `Locked. ${c.unlock.text}`)}</small></span>${UI.newCube === c.id ? icon('check') : ''}</button>`;
+    const open = META.unlocked.includes(c.id), on = UI.newCube === c.id;
+    return `<button type="button" class="panel cube-opt${on ? ' on' : ''}${open ? '' : ' locked'}" data-act="pickcube" data-id="${c.id}" aria-pressed="${on}" ${open ? '' : 'aria-disabled="true"'}>
+      <span class="co-art">${open ? ART.cube(c.id, 11) : `<span class="lockbox">${icon('lock')}</span>`}</span>
+      <span class="co-main"><b class="big">${esc(c.name)}</b><small>${esc(open ? c.text : `Locked. ${c.unlock.text}`)}</small></span>${on ? `<span class="tick">${icon('check')}</span>` : ''}</button>`;
   }).join('');
-  return `<div class="page-head"><button type="button" class="icon-btn" data-act="home" aria-label="Back">${icon('left')}</button><h1>New run</h1></div>
-    <p class="muted">Choose your cube. Eight exhibitions, three rounds each: a Sketch, a Canvas and a Critic.</p>
-    <div class="section-title">Starting cube</div>
+  return `<div class="page-head"><button type="button" class="icon-btn" data-act="home" aria-label="Back">${icon('left')}</button><h1 class="big">New run</h1></div>
+    <p class="muted lead">Eight stages, named after the steps of a beginner’s solve. Each has two rounds and a boss.</p>
+    <div class="label">Starting cube</div>
     <div class="cube-pick">${opts}</div>
-    <div class="section-title">Seed (optional)</div>
-    <label class="field"><span class="vh">Seed</span><input id="seed" maxlength="24" autocomplete="off" autocapitalize="characters" placeholder="Leave empty for a random run"></label>
-    <p class="muted" style="font-size:14px;margin-top:6px">The same seed gives the same cubes, shops and critics.</p>
+    <div class="label">Seed (optional)</div>
+    <label class="field"><span class="vh">Seed</span><input id="seed" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Leave empty for a random run"></label>
+    <p class="muted small">The same seed gives the same cubes, shops and bosses.</p>
     <div class="spacer"></div>
-    <div class="bottom-bar">${RUN ? '<p class="muted" style="text-align:center;font-size:14px;margin-bottom:8px">This ends the run you have going.</p>' : ''}<button type="button" class="btn primary big wide" data-act="startrun">Start the run</button></div>`;
+    <div class="bottom-bar">${RUN ? '<p class="muted small center">This ends the run you have going.</p>' : ''}<button type="button" class="btn b-orange big wide" data-act="startrun">Start the run</button></div>`;
 }
 
-/* ---------- an exhibition, before each round ---------- */
+/* ---------- a stage: its rounds, and the whole solve ---------- */
 function scrIntro() {
-  const cards = [0, 1, 2].map(i => {
+  const rounds = [0, 1, 2].map(i => {
     const info = roundInfo(RUN, i);
-    const cls = i < RUN.stage ? 'done' : i === RUN.stage ? 'now' : '';
-    const crit = i === 2 ? CRITIC[RUN.critic] : null;
-    return `<div class="round-card${crit ? ' critic' : ''} ${cls}">
-      <span class="rc-icon" aria-hidden="true">${i < RUN.stage ? '✅' : crit ? crit.icon : i === 0 ? '✏️' : '🖼️'}</span>
-      <span class="rc-main"><b>${esc(crit ? crit.name : info.name)}</b><small>${crit ? esc(info.disabled ? 'Thick Skin: their rule doesn’t apply' : crit.text) : `Reward $${info.reward}`}</small></span>
-      <span class="rc-target num">${fmt(info.target)}<small>to score</small></span></div>`;
+    const done = i < RUN.stage, now = i === RUN.stage;
+    const boss = i === 2 ? CRITIC[RUN.critic] : null;
+    const rule = boss ? (info.disabled ? 'Thick Skin: this boss’s rule doesn’t apply.' : boss.text) : '';
+    return `<div class="panel round${now ? ' now' : ''}${done ? ' done' : ''}${boss ? ' boss' : ''}" style="--p:${i + 1}">
+      <div class="row"><div class="grow">
+        <h2 class="big">${esc(boss ? boss.name : STAGES[i].name)}</h2>
+        <p>${boss ? esc(rule) : `Score at least <b class="num">${fmt(info.target)}</b>`}</p>
+        <p class="muted small">${boss ? `Score at least ${fmt(info.target)} · ` : ''}Reward $${info.reward}${done ? ' · Cleared' : ''}</p>
+      </div>${boss ? tokenHtml(boss, 'md') : done ? `<span class="done-mark">${icon('check')}</span>` : ''}</div>
+      ${now ? `<button type="button" class="btn ${boss ? 'b-red' : 'b-orange'} wide" data-act="start">${boss ? 'Play the boss' : `Play ${esc(STAGES[i].name)}`}</button>` : ''}
+    </div>`;
   }).join('');
-  const info = roundInfo(RUN);
-  return `${topBar(exLabel(RUN.ex), `${CUBE[RUN.cubeType].name} cube ? seed ${RUN.seed}`)}
-    <div class="ex-title"><h1>${esc(exName(RUN.ex))}</h1></div>
-    <div class="rounds">${cards}</div>
-    <div class="section-title">Your charms and tools</div>
+  return `${topBar(exLabel(RUN.ex), roundLabel(RUN.stage))}
     ${trayHtml()}
-    <div class="spacer"></div>
-    <div class="bottom-bar"><button type="button" class="btn primary big wide" data-act="start">${icon('play')}Start the ${esc(info.critic ? 'critic round' : info.name)}</button></div>`;
+    <div class="rounds">${rounds}</div>
+    ${ladderHtml()}
+    ${runPanel()}`;
+}
+function ladderHtml() {
+  if (RUN.ex > EXHIBITIONS) return `<div class="panel ladder" style="--p:4"><div class="label">${esc(exName(RUN.ex))}</div><p class="muted small">Endless: the targets keep growing. How far can you go?</p></div>`;
+  const steps = STAGE_NAMES.map((n, i) => {
+    const ex = i + 1, past = ex < RUN.ex, now = ex === RUN.ex;
+    const bid = now ? RUN.critic : ex === EXHIBITIONS ? FINAL_CRITIC.id : past ? RUN.usedCritics[i] : null;
+    const b = bid && CRITIC[bid];
+    const tok = b ? `<span class="tok sm${now ? ' now' : ''}${past ? ' beat' : ''}" aria-hidden="true">${sprImg(b.spr, past ? 'dim' : 'boss', 22)}${past ? `<i class="beat-mark">${icon('check')}</i>` : ''}</span>` : '<span class="tok sm unknown" aria-hidden="true">?</span>';
+    return `<li class="${past ? 'past' : now ? 'now' : 'future'}" aria-label="Stage ${ex}, ${esc(n)}${past ? ', beaten' : now ? ', now' : ''}">${tok}<span>${esc(n)}</span></li>`;
+  }).join('');
+  return `<div class="panel ladder" style="--p:4"><div class="label">The solve · ${EXHIBITIONS} stages</div><ol class="steps">${steps}</ol><div class="label center">Final boss: ${esc(FINAL_CRITIC.name)}</div></div>`;
+}
+const cnt = (k, v, cls = '') => `<div class="count ${cls}"><span>${esc(k)}</span><b class="num">${esc(v)}</b></div>`;
+function runPanel() {
+  const s = RUN.stats;
+  return `<div class="panel run-panel" style="--p:5"><div class="label">This run</div>
+    <div class="counts">${cnt('Best play', fmt(s.bestPlay))}${cnt('Plays', fmt(s.plays))}${cnt('Twists', fmt(s.twists))}</div>
+    <div class="counts">${cnt('Cube', CUBE[RUN.cubeType].name)}${cnt('Seed', RUN.seed)}</div></div>`;
 }
 
 /* ---------- the game ---------- */
@@ -122,29 +196,32 @@ function scrGame() {
   const crit = rd.critic ? CRITIC[rd.critic] : null;
   const off = crit && !activeCritic(RUN);
   return `<div class="game" id="game">
-    ${topBar(crit ? crit.name : STAGES[rd.stage].name, `${exLabel(RUN.ex)} · ${exName(RUN.ex)}`)}
-    <div class="goal">
-      <div class="goal-row"><span class="score num" id="g-score">${fmt(rd.score)}</span><span class="target">of <b class="num">${fmt(rd.target)}</b></span></div>
+    ${topBar(exLabel(RUN.ex), crit ? `Boss · ${crit.name}` : roundLabel(rd.stage))}
+    <section class="panel goal" aria-label="Score">
+      <div class="row between"><div><div class="label">Score</div><div class="big score num" id="g-score">${fmt(rd.score)}</div></div>
+        <div class="right"><div class="label">Target</div><div class="big target num" id="g-target">${fmt(rd.target)}</div></div></div>
       <div class="bar" role="progressbar" aria-label="Score towards the target" aria-valuemin="0" aria-valuemax="100" id="g-barwrap"><i id="g-bar"></i></div>
-      <div class="counts"><span class="count" id="g-plays"></span><span class="count" id="g-twists"></span><button type="button" class="count" data-act="bag" id="g-bag"></button></div>
-      ${crit ? `<div class="critic-chip${off ? ' off' : ''}"><span class="face" aria-hidden="true">${crit.icon}</span><span><b>${esc(crit.name)}</b>${esc(crit.text)}</span></div>` : ''}
-    </div>
+      <button type="button" class="tally" data-act="patterns" id="g-tally" aria-label="Patterns and their scores">
+        <span class="pts num" id="g-pts">0</span><span class="x big" aria-hidden="true">×</span><span class="mul num" id="g-mul">0</span>
+        <span class="pv"><b class="big" id="g-pname"></b><small id="g-psub"></small></span></button>
+      <div class="counts"><span class="count p" id="g-plays"></span><span class="count t" id="g-twists"></span><button type="button" class="count" data-act="bag" id="g-bag"></button></div>
+    </section>
+    ${crit ? `<div class="boss-strip${off ? ' off' : ''}">${tokenHtml(crit, 'sm')}<p><b>${esc(crit.name)}</b> ${esc(off ? 'Thick Skin: this rule doesn’t apply.' : crit.text)}</p></div>` : ''}
+    ${trayHtml()}
     <div class="stage" id="stage">
       <canvas id="cube" role="img" aria-label="The cube"></canvas>
-      ${SET.map ? `<button type="button" class="mapbtn" data-act="map" aria-label="Map of the whole cube"><canvas id="net" width="84" height="63"></canvas></button>` : ''}
+      ${SET.map ? '<button type="button" class="mapbtn" data-act="map" aria-label="Map of the whole cube"><canvas id="net" width="84" height="63"></canvas></button>' : ''}
       <button type="button" class="turn l" data-act="turn" data-axis="1" data-dir="-1" aria-label="Turn the cube left">${icon('left')}</button>
       <button type="button" class="turn r" data-act="turn" data-axis="1" data-dir="1" aria-label="Turn the cube right">${icon('right')}</button>
       <button type="button" class="turn u" data-act="turn" data-axis="0" data-dir="-1" aria-label="Turn the cube up">${icon('up')}</button>
       <button type="button" class="turn d" data-act="turn" data-axis="0" data-dir="1" aria-label="Turn the cube down">${icon('down')}</button>
     </div>
     <div id="g-pick"></div>
-    <div class="preview" id="g-preview" aria-live="polite"></div>
     <div class="actions">
-      <button type="button" class="icon-btn" data-act="undo" id="g-undo" aria-label="Undo a twist">${icon('undo')}</button>
-      <button type="button" class="btn primary big" data-act="play" id="g-play" aria-label="Play the front face">${icon('play')}Play<span class="wide-only">the front</span></button>
-      <button type="button" class="icon-btn" data-act="patterns" aria-label="Patterns and their scores">${icon('help')}</button>
+      <button type="button" class="btn b-red" data-act="undo" id="g-undo" aria-label="Undo a twist">${icon('undo')}<span>Undo</span></button>
+      <button type="button" class="btn b-blue big" data-act="play" id="g-play" aria-label="Play the front face">Play</button>
+      <button type="button" class="btn b-grey" data-act="map" aria-label="Map of the whole cube">${icon('map')}<span>Map</span></button>
     </div>
-    ${trayHtml()}
   </div>`;
 }
 const HOST = {
@@ -154,26 +231,29 @@ const HOST = {
     const crit = activeCritic(RUN);
     return { cube: RUN.round.cube, orient: RUN.round.orient, coll: RUN.coll, hl: UI.hl, sel: UI.tool ? UI.sel : null, snob: crit === 'coloursnob' ? RUN.round.snob : null, mystic: crit === 'mystic' };
   },
+  // Can a finger move the cube right now? (Taps still work, for tools and reading stickers.)
+  dragOk() { return !UI.busy && !!RUN && RUN.phase === 'round' && !UI.tool; },
+  refuse() { if (UI.tool) toast('Use or cancel the tool first.'); },
+  blocked(axis, layer) { return RUN ? twistBlocked(RUN, axis, layer) : 'Not now.'; },
   onTwist(axis, layer, dir) {
-    if (UI.busy || !RUN || RUN.phase !== 'round') return;
-    if (UI.tool) { toast('Use or cancel the tool first.'); return; }
+    if (UI.busy || !RUN || RUN.phase !== 'round') return null;
+    if (UI.tool) { toast('Use or cancel the tool first.'); return null; }
     const res = twist(RUN, axis, layer, dir);
-    if (!res.ok) { toast(esc(res.why)); sfx('nope'); return; }
-    UI.view.animate('twist', axis, layer, res.dir);
+    if (!res.ok) { toast(esc(res.why)); sfx('nope'); return res; }
     sfx('twist');
     afterChange();
     if (META.tips.includes('front')) coachLater('play', '#g-play', 'Play it', 'Score the front face. Reach the target before your plays run out.');
-    else if (META.tips.includes('swipe')) coachLater('front', '#g-preview', 'The front face is your hand', 'Its best pattern shows here, with points × mult. Bigger patterns score more.');
+    else if (META.tips.includes('swipe')) coachLater('front', '#g-tally', 'The front face is your hand', 'Its best pattern shows here, as points × mult. Bigger patterns score more.');
+    return res;
   },
   onTurn(axis, dir) {
-    if (UI.busy || !RUN || RUN.phase !== 'round') return;
+    if (UI.busy || !RUN || RUN.phase !== 'round') return false;
     turnCube(RUN, axis, dir);
-    UI.view.animate('turn', axis, 'all', dir);
-    sfx('turn');
     afterChange();
+    return true;
   },
   onTap(hit) {
-    if (UI.busy) return;
+    if (UI.busy || !RUN || !RUN.round) return;
     const cell = viewFace(RUN.round.orient, 'F').indexOf(hit.slot);
     if (UI.tool) {
       if (cell < 0) { toast('Pick stickers on the front face.'); return; }
@@ -191,20 +271,19 @@ const HOST = {
     const s = RUN.coll[RUN.round.cube[hit.slot]];
     if (!s) return;
     const crit = activeCritic(RUN);
-    if (crit === 'mystic' && cell < 0) { toast('The Mystic keeps that face hidden.'); return; }
+    if (crit === 'mystic' && cell < 0) { toast(`${esc(CRITIC.mystic.name)}: that face is hidden.`); return; }
     const snob = crit === 'coloursnob' ? RUN.round.snob : null;
     stickerSheet(snob && s.c === snob[1] ? Object.assign({}, s, { c: snob[0] }) : s, cell >= 0 ? 'On the front face' : 'On the cube', !!snob && (s.c === snob[0] || s.c === snob[1]));
   },
 };
 function mountGame() {
   UI.tool = null; UI.sel = [];
-  UI.view = new CubeView($('#cube'), HOST);
+  UI.view = new CubeView($('#cube'), HOST, { idle: true });
   updateHud();
   updatePreview();
   drawMini();
-  const g = $('#game');
-  g.addEventListener('pointerdown', () => { if (UI.busy) UI.skip = true; }, true);
-  if (!META.tips.includes('swipe')) setTimeout(() => coach('swipe', '.goal', 'Twist the cube', 'Swipe across a row or column to twist it. Drag beside the cube, or use the arrows, to turn the whole cube: that’s free.'), 350);
+  $('#game').addEventListener('pointerdown', () => { if (UI.busy) UI.skip = true; }, true);
+  if (!META.tips.includes('swipe')) setTimeout(() => coach('swipe', '.goal', 'Twist the cube', 'Drag a row or column to twist it: it follows your finger. Drag beside the cube, or use the arrows, to turn the whole cube. That’s free.'), 350);
   else if (RUN.tools.length) coachLater('tools', '#tray', 'Tools', 'Tap a tool, then pick stickers on the front face to use it.');
 }
 function afterChange() {
@@ -221,15 +300,15 @@ function updateHud() {
   $('#g-bar').style.width = pct + '%';
   $('#g-barwrap').setAttribute('aria-valuenow', String(Math.round(pct)));
   const pl = $('#g-plays');
-  pl.innerHTML = `${icon('play', 'sm')}Plays <b>${rd.playsLeft}</b>`;
+  pl.innerHTML = `<span>Plays</span><b class="num">${rd.playsLeft}</b>`;
   pl.classList.toggle('low', rd.playsLeft === 1);
   const free = flagsOf(RUN).has('perpetual');
   const tw = $('#g-twists');
-  tw.innerHTML = `${icon('twist', 'sm')}Twists <b>${free ? '∞' : twistsLeft(RUN)}</b>`;
+  tw.innerHTML = `<span>Twists</span><b class="num">${free ? 'Free' : twistsLeft(RUN)}</b>`;
   tw.classList.toggle('low', !free && twistsLeft(RUN) <= 2);
-  $('#g-bag').innerHTML = `Bag <b>${rd.bag.length}</b>`;
+  $('#g-bag').innerHTML = `<span>Bag</span><b class="num">${rd.bag.length}</b>`;
   $('#g-bag').setAttribute('aria-label', `${rd.bag.length} stickers left in your bag. Show them`);
-  $$('.g-top .money .num').forEach(el => { el.textContent = RUN.coins; });
+  $$('.top .money .mv').forEach(el => { el.textContent = RUN.coins; });
   $('#g-undo').disabled = UI.busy || !rd.undo.length;
   $('#g-play').disabled = UI.busy || RUN.phase !== 'round';
 }
@@ -237,21 +316,27 @@ function drawMini() {
   const c = $('#net');
   if (c && HOST.state()) drawNet(c, HOST.state(), 84, 63);
 }
+function setTally(points, mult, name, sub, zero) {
+  const p = $('#g-pts'), m = $('#g-mul');
+  if (!p) return;
+  p.textContent = fmt(points);
+  m.textContent = fmtMult(mult);
+  $('#g-pname').textContent = name;
+  $('#g-psub').textContent = sub;
+  $('#g-tally').classList.toggle('zero', !!zero);
+}
 function updatePreview() {
-  const el = $('#g-preview');
-  if (!el || !RUN.round) return;
+  if (!$('#g-pts') || !RUN.round) return;
   const ev = previewFace(RUN);
   UI.hl = new Set(ev && ev.passes.length ? ev.cells : []);
   if (UI.view) UI.view.draw();
-  if (!ev || !ev.passes.length) { el.innerHTML = '<div class="pv-name"><b>Nothing to play</b><small>The front face is empty.</small></div>'; return; }
+  if (!ev || !ev.passes.length) { setTally(0, 0, 'Nothing to play', 'The front face is empty'); return; }
   const last = ev.passes[ev.passes.length - 1];
   const many = ev.passes.length > 1;
   const zero = ev.passes.every(p => p.zero);
-  const name = many ? `Mosaic: ${ev.passes.length} patterns` : PAT[last.pid].name + (last.diagonal ? ' (diagonal)' : '');
-  const sub = zero ? `Scores nothing: ${last.zero}` : many ? ev.passes.map(p => PAT[p.pid].name).join(' + ') : `Level ${lvl(last.pid)}${ev.lucky ? ' · plus lucky chances' : ''}`;
-  el.classList.toggle('zero', zero);
-  el.innerHTML = `${mini(last.pid, last.cells)}<div class="pv-name"><b>${esc(name)}</b><small>${esc(sub)}</small></div>
-    <div class="tally num">${many ? `<span class="eq">=</span>` : `<span class="p">${fmt(last.points)}</span>×<span class="m">${fmtMult(last.mult)}</span><span class="eq">=</span>`}<span>${fmt(ev.total)}</span></div>`;
+  const name = many ? `Multi-Solve: ${ev.passes.length} patterns` : PAT[last.pid].name + (last.diagonal ? ' (diagonal)' : '');
+  const sub = zero ? `Scores nothing: ${last.zero}` : many ? `${ev.passes.map(p => PAT[p.pid].name).join(' + ')} · +${fmt(ev.total)}` : `Level ${lvl(last.pid)} · +${fmt(ev.total)}${ev.lucky ? ' · lucky chances' : ''}`;
+  setTally(last.points, last.mult, name, sub, zero);
   const c = $('#cube');
   if (c) c.setAttribute('aria-label', `The cube. Front face, row by row: ${frontWords()}. Best pattern: ${name}, ${fmt(ev.total)}.`);
   say(`${name}, ${fmt(ev.total)}`);
@@ -279,79 +364,92 @@ async function doPlay() {
   if (!META.tips.includes('play')) META.tips.push('play');
   $('#g-play').disabled = true;
   $('#g-undo').disabled = true;
-  $('#g-plays').innerHTML = `${icon('play', 'sm')}Plays <b>${rd.playsLeft}</b>`;
+  $('#g-plays').innerHTML = `<span>Plays</span><b class="num">${rd.playsLeft}</b>`;
   saveAll();
+  fxSquash($('#cube'));
+  sfx('snap');
   await animateScoring(res);
+  // You can leave the game from the menu while it scores: the play has already counted, so just stop here.
+  const gone = () => { if ($('#game') && RUN && RUN.round === rd) return false; UI.frozen = null; UI.busy = false; return true; };
+  if (gone()) return;
   UI.frozen = null;
   UI.hl = new Set();
   if (!res.scrambled && res.peeled.length) {
     const map = new Map(res.peeled.map(p => [p.cell, oldFront.get(p.cell)]));
-    UI.view.startPeel(map, SET.fast ? 300 : 520);
+    for (const p of res.peeled) {
+      const s = oldFront.get(p.cell), pt = UI.view && UI.view.cellPoint(p.cell);
+      if (s && pt) { const hex = s.k === 'stone' ? STONE.hex : s.k === 'wild' ? '#FFFFFF' : COLOURS[s.c].hex; fxBurst(pt[0], pt[1], p.shattered ? ['#BFE3FF', '#FFFFFF'] : [hex, shadeHex(hex, -0.35), '#FFFFFF'], p.shattered ? 14 : 8); }
+    }
+    if (UI.view) UI.view.startPeel(map, SET.fast ? 300 : 520);
     sfx('peel');
     await wait(SET.fast ? 300 : 520);
-  } else if (res.scrambled) { toast('The Visionary scrambled your cube.'); sfx('turn'); }
+    if (gone()) return;
+  } else if (res.scrambled) { toast(`${esc(FINAL_CRITIC.name)} scrambled your cube.`); sfx('turn'); }
   if (UI.view) UI.view.draw();
   const notes = res.msgs.slice();
   if (res.shattered) notes.push(`${plural(res.shattered, 'glass sticker')} shattered.`);
   for (const c of res.gone) notes.push(`${CHARM[c.id].name} ${c.id === 'gelato' ? 'melted' : 'is used up'}.`);
   if (res.money) notes.push(`+$${res.money}`);
   if (notes.length) toast(esc(notes.join(' ')), 3600);
-  UI.busy = false;
-  if (res.won) { sfx('win'); await sleep(reducedMotion() ? 100 : 500); render(); }
-  else if (res.lost) { sfx('lose'); await sleep(reducedMotion() ? 100 : 800); render(); }
-  else { $('#tray').outerHTML = trayHtml(); afterChange(); }
+  if (res.won) {
+    sfx('win');
+    fxConfetti(40);
+    await fxBanner(rd.stage === 2 ? 'Boss beaten!' : 'Round cleared!', `${fmt(rd.score)} of ${fmt(rd.target)}`, 'good', 1300, true);
+    UI.busy = false;
+    if (UI.screen === 'run' && RUN) render();
+  } else if (res.lost) {
+    sfx('lose');
+    fxShake($('#app'), 1.4);
+    await fxBanner('DNF', 'Did not finish', 'bad', 1400, true);
+    UI.busy = false;
+    if (UI.screen === 'run' && RUN) render();
+  } else { UI.busy = false; $('#tray').outerHTML = trayHtml(); afterChange(); }
 }
 async function animateScoring(res) {
-  const el = $('#g-preview');
   const n = res.passes.reduce((t, p) => t + p.steps.length, 0);
   const per = SET.fast || reducedMotion() ? 40 : clamp(1900 / Math.max(1, n), 70, 210);
+  const here = () => !!$('#game') && !!UI.frozen;
   let k = 0;
   for (const pass of res.passes) {
+    if (!here()) return;
     UI.frozen.hl = new Set(pass.cells);
-    UI.view.draw();
-    const tally = (p, m, total) => `${mini(pass.pid, pass.cells)}<div class="pv-name"><b>${esc(PAT[pass.pid].name)}</b><small>${pass.zero ? `Scores nothing: ${esc(pass.zero)}` : `Level ${lvl(pass.pid)}`}</small></div><div class="tally num"><span class="p">${fmt(p)}</span>×<span class="m">${fmtMult(m)}</span>${total != null ? `<span class="eq">=</span><span>${fmt(total)}</span>` : ''}</div>`;
-    el.innerHTML = tally(pass.base[0], pass.base[1]);
+    if (UI.view) UI.view.draw();
+    const name = PAT[pass.pid].name, sub = pass.zero ? `Scores nothing: ${pass.zero}` : `Level ${lvl(pass.pid)}`;
+    setTally(pass.base[0], pass.base[1], name, sub, !!pass.zero);
+    fxPulse($('#g-tally'));
     await wait(per * 2);
     for (const s of pass.steps) {
-      el.innerHTML = tally(s.points, s.mult);
+      setTally(s.points, s.mult, name, sub);
+      fxPulse(s.k === 'p' ? $('#g-pts') : s.k === '$' ? $('.top .money') : $('#g-mul'), s.k === 'x');
       pop(s);
       sfx(s.k, k++);
       await wait(per);
     }
-    el.innerHTML = tally(pass.points, pass.mult, pass.total);
+    setTally(pass.points, pass.mult, name, `${sub} · +${fmt(pass.total)}`, !!pass.zero);
     await wait(per * 3);
   }
+  if (!here() || !RUN || !RUN.round) return;
   sfx('score');
-  countUp($('#g-score'), res.before, res.before + res.total, UI.skip ? 0 : 600);
   const rd = RUN.round;
-  $('#g-bar').style.width = clamp((res.before + res.total) / rd.target * 100, 0, 100) + '%';
-  await wait(650);
+  fxCount($('#g-score'), res.before, res.before + res.total, UI.skip ? 0 : 650);
+  fxPulse($('#g-score'), true);
+  if (res.total >= rd.target * 0.5) fxShake($('.goal'), res.total >= rd.target ? 1.3 : 0.8);
+  const bar = $('#g-bar');
+  if (bar) bar.style.width = clamp((res.before + res.total) / rd.target * 100, 0, 100) + '%';
+  await wait(700);
 }
 function pop(s) {
   let pt = null;
   if (s.src && s.src.t === 'charm') {
-    const pin = $(`#tray .pin[data-uid="${s.src.uid}"]`);
-    if (pin) {
-      const r = pin.getBoundingClientRect();
-      pt = [r.left + r.width / 2, r.top - 6];
-      pin.classList.remove('wiggle'); void pin.offsetWidth; pin.classList.add('wiggle');
+    const card = $(`#tray .card[data-uid="${s.src.uid}"]`);
+    if (card) {
+      const r = card.getBoundingClientRect();
+      pt = [r.left + r.width / 2, r.top - 4];
+      card.classList.remove('wiggle'); void card.offsetWidth; card.classList.add('wiggle');
     }
   } else if (s.cell != null && UI.view) pt = UI.view.cellPoint(s.cell);
   if (!pt || UI.skip) return;
-  const txt = s.k === 'p' ? `+${fmt(s.v)}` : s.k === 'm' ? `+${fmtMult(s.v)} mult` : s.k === 'x' ? `×${fmtMult(s.v)}` : `+$${s.v}`;
-  const f = document.createElement('div');
-  f.className = 'float ' + s.k;
-  f.textContent = txt;
-  f.style.left = pt[0] + 'px'; f.style.top = pt[1] + 'px';
-  document.body.appendChild(f);
-  setTimeout(() => f.remove(), 950);
-}
-function countUp(el, from, to, ms) {
-  if (!el) return;
-  if (!ms) { el.textContent = fmt(to); return; }
-  const t0 = performance.now();
-  const step = now => { const t = clamp((now - t0) / ms, 0, 1); el.textContent = fmt(from + (to - from) * ease(t)); if (t < 1) requestAnimationFrame(step); };
-  requestAnimationFrame(step);
+  fxFloat(pt[0], pt[1], s.k === 'p' ? `+${fmt(s.v)}` : s.k === 'm' ? `+${fmtMult(s.v)} mult` : s.k === 'x' ? `×${fmtMult(s.v)}` : `+$${s.v}`, s.k === '$' ? 'cash' : s.k);
 }
 
 /* ---------- tools ---------- */
@@ -366,7 +464,7 @@ function cancelTool() {
   UI.tool = null; UI.sel = [];
   const pb = $('#g-pick');
   if (pb) pb.innerHTML = '';
-  if ($('#tray')) $('#tray').outerHTML = trayHtml();
+  if ($('#tray') && RUN) $('#tray').outerHTML = trayHtml();
   if (UI.view) UI.view.draw();
 }
 function pickBar() {
@@ -375,8 +473,8 @@ function pickBar() {
   if (!pb || !inst) return;
   const t = TOOL[inst.id];
   const need = t.exact ? `exactly ${t.pick}` : t.pick === 1 ? 'one sticker' : `up to ${t.pick} stickers`;
-  pb.innerHTML = `<div class="pick-bar"><span aria-hidden="true" style="font-size:24px">${t.icon}</span><p><b>${esc(t.name)}</b>: tap ${need} on the front face. ${UI.sel.length} picked.</p>
-    <button type="button" class="btn ghost" data-act="toolcancel">Cancel</button><button type="button" class="btn gold" data-act="tooluse" ${UI.sel.length ? '' : 'disabled'}>Use</button></div>`;
+  pb.innerHTML = `<div class="pick-bar panel">${sprImg(t.spr, 'tool', 30)}<p><b>${esc(t.name)}</b>: tap ${need} on the front face. ${UI.sel.length} picked.</p>
+    <button type="button" class="btn b-grey sm" data-act="toolcancel">Cancel</button><button type="button" class="btn b-green sm" data-act="tooluse" ${UI.sel.length ? '' : 'disabled'}>Use</button></div>`;
 }
 function useNow(uid, cells) {
   const res = useTool(RUN, uid, cells);
@@ -385,136 +483,290 @@ function useNow(uid, cells) {
   toast(esc(res.msg));
   UI.tool = null; UI.sel = [];
   if ($('#g-pick')) $('#g-pick').innerHTML = '';
-  if (RUN.phase === 'round' && $('#game')) { $('#tray').outerHTML = trayHtml(); afterChange(); }
-  else render();
+  if (RUN.phase === 'round' && $('#game')) {
+    $('#tray').outerHTML = trayHtml();
+    afterChange();
+    for (const c of cells) { const pt = UI.view && UI.view.cellPoint(c); if (pt) fxBurst(pt[0], pt[1], ['#FFC93D', '#FFFFFF', '#FF9A1F'], 8, 50); }
+  } else { UI.pick = null; render(); }
   return true;
 }
 
 /* ---------- cashing out ---------- */
 function scrCash() {
-  const c = RUN.cash;
-  const rd = RUN.round;
+  const c = RUN.cash, rd = RUN.round;
   const crit = rd.critic ? CRITIC[rd.critic] : null;
-  const gone = (c.gone || []).map(id => `<p class="muted" style="text-align:center">${esc(CHARM[id].name)} has dried up and is gone.</p>`).join('');
-  return `${topBar('Round won', exLabel(RUN.ex))}
-    <div class="big-result"><div class="emoji" aria-hidden="true">${crit ? '🏅' : '🎨'}</div><h1>${crit ? `${esc(crit.name)} is won over!` : `${esc(STAGES[rd.stage].name)} done!`}</h1><p>You scored <b class="num">${fmt(rd.score)}</b> of ${fmt(rd.target)}.</p></div>
-    <div class="cash">${c.lines.map((l, i) => `<div class="cash-line" style="animation-delay:${i * 90}ms"><span>${esc(l.label)}</span><span class="v">+$${l.v}</span></div>`).join('')}</div>
-    <div class="cash-total"><span>Total</span><span>$${c.total}</span></div>${gone}
+  const gone = (c.gone || []).map(id => `<p class="muted center small">${esc(CHARM[id].name)} has worn off and is gone.</p>`).join('');
+  return `${topBar(exLabel(RUN.ex), crit ? 'Boss beaten' : `${STAGES[rd.stage].name} cleared`)}
+    <div class="result"><div class="stamp good">${crit ? 'Boss beaten!' : 'Cleared!'}</div><p>You scored <b class="num">${fmt(rd.score)}</b> of ${fmt(rd.target)}${crit ? ` against ${esc(crit.name)}` : ''}.</p></div>
+    <div class="panel cash" style="--p:1">${c.lines.map((l, i) => `<div class="cash-line" style="--i:${i}"><span>${esc(l.label)}</span><span class="v num">+$${l.v}</span></div>`).join('')}
+      <div class="cash-total"><span class="big">Total</span><span class="big num" id="cash-total">$${c.total}</span></div></div>${gone}
     <div class="spacer"></div>
-    <div class="bottom-bar"><button type="button" class="btn gold big wide" data-act="collect">${icon('coin')}Collect $${c.total}</button></div>`;
+    <div class="bottom-bar"><button type="button" class="btn b-green big wide" data-act="collect">Collect $${c.total}</button></div>`;
+}
+function mountCash() {
+  if (!FX.on()) return;
+  RUN.cash.lines.forEach((l, i) => setTimeout(() => sfx('coin'), 260 + i * 180));
 }
 
 /* ---------- the shop ---------- */
-function itemInfo(it) {
-  if (it.type === 'charm') { const d = CHARM[it.id]; return { icon: d.icon, name: d.name, text: d.text, kind: RARITY[d.rarity] + ' charm', r: d.rarity }; }
-  if (it.type === 'tool') { const t = TOOL[it.id]; return { icon: t.icon, name: t.name, text: t.text, kind: 'Tool', r: 1 }; }
-  const s = STUDY[it.id];
-  return { icon: s.icon, name: s.name, text: `${s.text} Now level ${lvl(s.pid)}.`, kind: 'Study', r: 1 };
-}
 function scrShop() {
-  const items = RUN.shop.items.map((it, i) => {
-    const inf = itemInfo(it);
-    return `<button type="button" class="item r${inf.r}${it.sold ? ' sold' : ''}${!it.sold && RUN.coins < it.price ? ' poor' : ''}" data-act="item" data-i="${i}" ${it.sold ? 'aria-disabled="true"' : ''}>
-      <span class="it-top"><span class="it-icon" aria-hidden="true">${inf.icon}</span><span class="price num">${it.sold ? 'Sold' : '$' + it.price}</span></span>
-      <span class="kind">${esc(inf.kind)}</span><b>${esc(inf.name)}</b><span class="it-text">${esc(inf.text)}</span></button>`;
-  }).join('');
-  const packs = RUN.shop.packs.map((p, i) => {
-    const d = PACK[p.id];
-    return `<button type="button" class="item${p.sold ? ' sold' : ''}${!p.sold && RUN.coins < p.price ? ' poor' : ''}" data-act="pack" data-i="${i}" ${p.sold ? 'aria-disabled="true"' : ''}>
-      <span class="it-top"><span class="it-icon" aria-hidden="true">${d.icon}</span><span class="price num">${p.sold ? 'Opened' : '$' + p.price}</span></span>
-      <span class="kind">Pack</span><b>${esc(d.name)}</b><span class="it-text">${esc(d.text)}</span></button>`;
-  }).join('');
-  const u = RUN.upgradeOffer ? UPGRADE[RUN.upgradeOffer] : null;
-  const up = u ? `<button type="button" class="item${RUN.coins < UPGRADE_COST ? ' poor' : ''}" data-act="upgrade" style="min-height:0">
-      <span class="it-top"><span class="it-icon" aria-hidden="true">${u.icon}</span><span class="price num">$${UPGRADE_COST}</span></span>
-      <span class="kind">Studio upgrade · lasts all run</span><b>${esc(u.name)}</b><span class="it-text">${esc(u.text)}</span></button>` : '<p class="muted">You’ve bought this exhibition’s upgrade. A new one comes with the next exhibition.</p>';
+  const S = RUN.shop;
   const next = RUN.stage < 2 ? roundInfo(RUN, RUN.stage + 1) : null;
-  const nextLabel = next ? (next.critic ? CRITIC[next.critic].name : next.name) : `${exLabel(RUN.ex + 1)}`;
+  const nextLabel = next ? (next.critic ? `Boss · ${CRITIC[next.critic].name}` : next.name) : exLabel(RUN.ex + 1);
   const cost = rerollCost(RUN);
-  return `${topBar('The art shop', `Next: ${nextLabel}${next ? ` · ${fmt(next.target)}` : ''}`)}
-    <div class="section-title">For sale</div><div class="shelf">${items}</div>
-    <div class="shop-row" style="margin-top:10px"><button type="button" class="btn" data-act="reroll" ${RUN.coins < cost ? 'disabled' : ''}>${icon('reroll')}Reroll ${cost ? '$' + cost : 'free'}</button></div>
-    <div class="section-title">Packs</div><div class="shelf">${packs}</div>
-    <div class="section-title">Studio upgrade</div>${up}
-    <div class="section-title">Your charms (${RUN.charms.length}/${charmSlots(RUN)}) and tools (${RUN.tools.length}/${toolSlots(RUN)})</div>
+  const items = S.items.map((it, i) => (it.sold ? '<span class="slot lg" aria-hidden="true"></span>'
+    : cardHtml(cardLook(it.type, it.id), { size: 'lg', act: 'pick', data: { zone: 'item', i }, price: it.price, poor: RUN.coins < it.price, i, lift: isPick('item', i) }))).join('');
+  const u = RUN.upgradeOffer;
+  const up = u ? cardHtml(cardLook('upgrade', u), { size: 'lg', act: 'pick', data: { zone: 'upgrade', i: 0 }, price: UPGRADE_COST, poor: RUN.coins < UPGRADE_COST, i: 3, lift: isPick('upgrade', 0) })
+    : '<span class="slot lg" role="img" aria-label="This stage’s upgrade is bought"></span>';
+  const packs = S.packs.map((p, i) => (p.sold ? '<span class="slot lg" aria-hidden="true"></span>'
+    : cardHtml(cardLook('pack', p.id), { size: 'lg', act: 'pick', data: { zone: 'pack', i }, price: p.price, poor: RUN.coins < p.price, i: 4 + i, lift: isPick('pack', i) }))).join('');
+  return `${topBar('Shop', `Next: ${nextLabel}${next ? ` · ${fmt(next.target)}` : ''}`)}
     ${trayHtml()}
-    <p class="muted" style="font-size:14px;margin-top:6px">Tap a charm to sell it or move it. Charms work left to right, so × mult charms are best on the right.</p>
-    <div class="spacer"></div>
-    <div class="bottom-bar"><button type="button" class="btn primary big wide" data-act="leave">Next: ${esc(nextLabel)} ${icon('right')}</button></div>`;
+    <section class="panel shop" aria-label="For sale" style="--p:1">
+      <h2 class="big shop-title">Shop</h2>
+      <div class="shop-row"><div class="shop-btns">
+        <button type="button" class="btn b-red" data-act="leave">Next<br>${RUN.stage < 2 ? 'round' : 'stage'}</button>
+        <button type="button" class="btn b-green" data-act="reroll" ${RUN.coins < cost ? 'aria-disabled="true"' : ''}>Reroll<br>${cost ? '$' + cost : 'free'}</button>
+      </div><div class="items${S.items.length > 2 ? ' many' : ''}">${items}</div></div>
+      <div class="panel in detail" id="detail" aria-live="polite">${detailHtml()}</div>
+    </section>
+    <section class="panel in low" aria-label="Upgrade and packs" style="--p:2">
+      <div class="low-row">${up}${packs}</div>
+      <div class="low-labels"><span>Upgrade</span>${S.packs.map(p => `<span>${esc(PACK[p.id].name)}</span>`).join('')}</div>
+    </section>
+    <p class="hint">Tap a card to lift it · Buy to take it</p>`;
+}
+// The counter under the shop: what you've lifted, and what you can do with it.
+function detailHtml() {
+  const p = UI.pick;
+  const hint = '<p class="d-hint">Tap a card to see what it does.</p>';
+  if (!p || !RUN || RUN.phase !== 'shop') return hint;
+  let look, btns = '', note = '';
+  if (p.zone === 'item') {
+    const it = RUN.shop.items[p.i];
+    if (!it || it.sold) return hint;
+    look = cardLook(it.type, it.id);
+    const full = (it.type === 'charm' && RUN.charms.length >= charmSlots(RUN)) || (it.type === 'tool' && RUN.tools.length >= toolSlots(RUN));
+    if (full) note = `Your ${it.type} slots are full. Sell one first.`;
+    else if (RUN.coins < it.price) note = `You need $${it.price}.`;
+    btns = `<button type="button" class="btn b-green" data-act="buy"${full || RUN.coins < it.price ? ' aria-disabled="true"' : ''}>Buy<small>$${it.price}</small></button>`;
+  } else if (p.zone === 'upgrade') {
+    if (!RUN.upgradeOffer) return hint;
+    look = cardLook('upgrade', RUN.upgradeOffer);
+    if (RUN.coins < UPGRADE_COST) note = `You need $${UPGRADE_COST}.`;
+    btns = `<button type="button" class="btn b-green" data-act="buy"${RUN.coins < UPGRADE_COST ? ' aria-disabled="true"' : ''}>Buy<small>$${UPGRADE_COST}</small></button>`;
+  } else if (p.zone === 'pack') {
+    const pk = RUN.shop.packs[p.i];
+    if (!pk || pk.sold) return hint;
+    look = cardLook('pack', pk.id);
+    if (RUN.coins < pk.price) note = `You need $${pk.price}.`;
+    btns = `<button type="button" class="btn b-green" data-act="buy"${RUN.coins < pk.price ? ' aria-disabled="true"' : ''}>Open<small>$${pk.price}</small></button>`;
+  } else if (p.zone === 'charm') {
+    const i = RUN.charms.findIndex(c => c.uid === p.uid);
+    if (i < 0) return hint;
+    const inst = RUN.charms[i], d = CHARM[inst.id];
+    look = cardLook('charm', inst.id);
+    const v = d.val ? d.val(inst) : '';
+    const copy = d.copy ? (() => { const r = resolveCharms(RUN.charms)[i]; return r.def ? `Copying ${CHARM[r.st.id].name}.` : 'Nothing to copy right now.'; })() : '';
+    note = [v ? `Now ${v}.` : '', copy, `Charm ${i + 1} of ${RUN.charms.length}: they work left to right.`].filter(Boolean).join(' ');
+    btns = `<span class="mv-btns"><button type="button" class="btn b-grey sm" data-act="mvl" aria-label="Move left" ${i === 0 ? 'disabled' : ''}>${icon('left')}</button><button type="button" class="btn b-grey sm" data-act="mvr" aria-label="Move right" ${i === RUN.charms.length - 1 ? 'disabled' : ''}>${icon('right')}</button></span>
+      <button type="button" class="btn b-orange" data-act="sell">Sell<small>$${sellValue(RUN, inst)}</small></button>`;
+  } else if (p.zone === 'tool') {
+    const inst = RUN.tools.find(t => t.uid === p.uid);
+    if (!inst) return hint;
+    const t = TOOL[inst.id];
+    look = cardLook('tool', inst.id);
+    if (t.pick > 0) note = 'Use it during a round, on stickers on the front face.';
+    btns = `${t.pick === 0 ? '<button type="button" class="btn b-green" data-act="usetool">Use</button>' : ''}<button type="button" class="btn b-orange" data-act="sell">Sell<small>$1</small></button>`;
+  }
+  if (!look) return hint;
+  return `<div class="d-main"><b class="big">${esc(look.name)}</b><p>${esc(look.text)}</p>${note ? `<p class="d-note">${esc(note)}</p>` : ''}<span class="rar" style="background:${look.badge}">${esc(look.kind)}</span></div><div class="d-act">${btns}</div>`;
+}
+function pickEl(p) {
+  if (!p) return null;
+  if (p.zone === 'charm' || p.zone === 'tool') return $(`#tray .card[data-uid="${p.uid}"]`);
+  return $(`.card[data-zone="${p.zone}"][data-i="${p.i}"]`);
+}
+function setPick(p) {
+  const same = UI.pick && p && UI.pick.zone === p.zone && UI.pick.i === p.i && UI.pick.uid === p.uid;
+  UI.pick = same ? null : p;
+  $$('.card.lift').forEach(el => el.classList.remove('lift'));
+  const el = pickEl(UI.pick);
+  if (el) { el.classList.add('lift'); sfx('lift'); } else sfx('tap');
+  const d = $('#detail');
+  if (d) {
+    d.innerHTML = detailHtml();
+    const r = d.getBoundingClientRect();
+    if (UI.pick && (r.bottom > window.innerHeight || r.top < 0)) d.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+  }
+}
+// After buying, the card flies from the shop to where it lands in your tray.
+function flyTo(html, from, sel) {
+  const to = sel && $(sel);
+  if (!to) return;
+  to.style.visibility = 'hidden';
+  fxFly(html, from, to.getBoundingClientRect(), () => { to.style.visibility = ''; fxPulse(to); });
+}
+function shopBuy() {
+  const p = UI.pick;
+  if (!p) return;
+  const el = pickEl(p);
+  const from = el && el.getBoundingClientRect(), html = el ? el.outerHTML.replace(/ lift/g, '') : '';
+  if (p.zone === 'item') {
+    const r = buyItem(RUN, p.i);
+    if (!r.ok) { toast(esc(r.why || 'Can’t buy that.')); sfx('nope'); return; }
+    sfx('buy');
+    UI.pick = null;
+    render();
+    if (r.it.type === 'charm') flyTo(html, from, `#tray .card[data-uid="${RUN.charms[RUN.charms.length - 1].uid}"]`);
+    else if (r.it.type === 'tool') flyTo(html, from, `#tray .card[data-uid="${RUN.tools[RUN.tools.length - 1].uid}"]`);
+    else { const pid = STUDY[r.it.id].pid; toast(esc(`${STUDY[r.it.id].name}: ${PAT[pid].name} is now level ${lvl(pid)}.`)); if (from) fxBurst(from.left + from.width / 2, from.top + from.height / 2, ['#2EB35A', '#FFD400', '#FFFFFF']); }
+  } else if (p.zone === 'upgrade') {
+    const r = buyUpgrade(RUN);
+    if (!r.ok) { toast(esc(r.why || '')); sfx('nope'); return; }
+    sfx('buy');
+    UI.pick = null;
+    render();
+    toast(esc(`${UPGRADE[r.id].name}: ${UPGRADE[r.id].text}`));
+    if (from) fxBurst(from.left + from.width / 2, from.top + from.height / 2, ['#FFC93D', '#FFF0B8', '#B07A00'], 14);
+  } else if (p.zone === 'pack') {
+    const r = buyPack(RUN, p.i);
+    if (!r.ok) { if (r.why) toast(esc(r.why)); sfx('nope'); return; }
+    sfx('open');
+    noteRun(RUN);
+    UI.pick = null; UI.packPick = null; UI.packFresh = true;
+    render();
+  }
+}
+function shopSell() {
+  const p = UI.pick;
+  if (!p) return;
+  const el = pickEl(p);
+  const r = p.zone === 'charm' ? sellCharm(RUN, p.uid) : sellTool(RUN, p.uid);
+  if (!r.ok) { sfx('nope'); return; }
+  if (el) { const b = el.getBoundingClientRect(); fxFloat(b.left + b.width / 2, b.top, `+$${r.v}`, 'cash'); fxBurst(b.left + b.width / 2, b.top + b.height / 2, ['#FFC93D', '#8C99A6', '#FFFFFF']); }
+  sfx('sell');
+  UI.pick = null;
+  render();
+}
+
+/* ---------- packs ---------- */
+const optLook = o => (o.type === 'sticker' ? cardLook('sticker', null, o) : cardLook(o.type, o.id));
+function packDetail() {
+  const o = RUN.pack && UI.packPick != null ? RUN.pack.options[UI.packPick] : null;
+  if (!o) return '<p class="d-hint">Tap a card to see what it does.</p>';
+  const look = optLook(o);
+  return `<div class="d-main"><b class="big">${esc(look.name)}</b><p>${esc(look.text)}</p><span class="rar" style="background:${look.badge}">${esc(look.kind)}</span></div><div class="d-act"><button type="button" class="btn b-green" data-act="packtake">Take</button></div>`;
 }
 function mountPack() {
   const old = $('.pack-view');
   if (old) old.remove();
   if (!RUN.pack) return;
-  const p = RUN.pack;
-  const d = PACK[p.id];
-  const opts = p.options.map((o, i) => {
-    let ic = '', name = '', text = '';
-    if (o.type === 'sticker') { ic = stickerSVG(o, 44); name = `${o.k === 'stone' ? 'Stone' : o.k === 'wild' ? 'Wild' : `${KINDS[o.k].name} ${COLOURS[o.c].name.toLowerCase()}`} sticker`; text = KINDS[o.k].text; }
-    else { const inf = itemInfo(o); ic = inf.icon; name = inf.name; text = (o.type === 'charm' ? RARITY[CHARM[o.id].rarity] + '. ' : '') + inf.text; }
-    return `<button type="button" class="option" data-act="packpick" data-i="${i}"><span class="op-icon" aria-hidden="true">${ic}</span><span class="op-main"><b>${esc(name)}</b><small>${esc(text)}</small></span></button>`;
-  }).join('');
+  const p = RUN.pack, d = PACK[p.id];
+  const fresh = UI.packFresh && FX.on();
+  UI.packFresh = false;
+  const opts = p.options.map((o, i) => cardHtml(optLook(o), { size: 'lg', act: 'packpick', data: { i }, i, lift: UI.packPick === i })).join('');
   const el = document.createElement('div');
-  el.className = 'pack-view';
+  el.className = 'pack-view' + (fresh ? ' opening' : '');
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-modal', 'true');
   el.setAttribute('aria-label', d.name);
-  el.innerHTML = `<div class="inner"><div style="text-align:center;font-size:48px" aria-hidden="true">${d.icon}</div><h2>${esc(d.name)}</h2><p class="sub">Choose one${p.id === 'sticker' ? ' to add to your collection for good' : ''}.</p><div class="options">${opts}</div><div class="spacer"></div><button type="button" class="btn ghost wide" data-act="packskip">Skip</button></div>`;
+  el.innerHTML = `<div class="pv-inner"><div class="pv-head"><h2 class="big">${esc(d.name)}</h2><p>Choose 1${p.id === 'sticker' ? ' to add to your collection for good' : ''}.</p></div>
+    ${fresh ? `<div class="pv-pack">${cardHtml(cardLook('pack', p.id), { size: 'lg', act: 'noop' })}</div>` : ''}
+    <div class="pv-cards">${opts}</div>
+    <div class="panel in detail" id="pdetail" aria-live="polite">${packDetail()}</div>
+    <div class="spacer"></div>
+    <button type="button" class="btn b-grey wide" data-act="packskip">Skip</button></div>`;
   $('#app').appendChild(el);
+  if (fresh) {
+    setTimeout(() => {
+      const pk = $('.pv-pack', el);
+      if (pk) { const r = pk.getBoundingClientRect(); fxBurst(r.left + r.width / 2, r.top + r.height / 2, COLOURS.map(c => c.hex), 18, 110); pk.remove(); }
+      el.classList.remove('opening');
+      el.classList.add('dealt');
+      sfx('deal');
+    }, 650);
+  }
+}
+function setPackPick(i) {
+  UI.packPick = UI.packPick === i ? null : i;
+  $$('.pv-cards .card').forEach((c, k) => c.classList.toggle('lift', k === UI.packPick));
+  $('#pdetail').innerHTML = packDetail();
+  sfx(UI.packPick == null ? 'tap' : 'lift');
+}
+function packTake() {
+  const i = UI.packPick;
+  if (i == null) return;
+  const el = $(`.pv-cards .card[data-i="${i}"]`);
+  const from = el && el.getBoundingClientRect(), html = el ? el.outerHTML.replace(/ lift/g, '') : '';
+  const r = pickFromPack(RUN, i);
+  if (!r.ok) { toast(esc(r.why)); sfx('nope'); return; }
+  sfx('buy');
+  UI.packPick = null;
+  render();
+  if (r.o.type === 'charm') flyTo(html, from, `#tray .card[data-uid="${RUN.charms[RUN.charms.length - 1].uid}"]`);
+  else if (r.o.type === 'tool') flyTo(html, from, `#tray .card[data-uid="${RUN.tools[RUN.tools.length - 1].uid}"]`);
+  else if (r.o.type === 'study') { const pid = STUDY[r.o.id].pid; toast(esc(`${STUDY[r.o.id].name}: ${PAT[pid].name} is now level ${lvl(pid)}.`)); }
+  else toast('Added to your collection.');
 }
 
 /* ---------- the end of a run ---------- */
 function runStats() {
   const s = RUN.stats;
-  return `<div class="statgrid">
-    <div class="stat"><small>Reached</small><b>${esc(exLabel(RUN.ex).replace(' of 8', ''))}</b></div>
-    <div class="stat"><small>Best play</small><b class="num">${fmt(s.bestPlay)}</b>${s.bestPid ? `<small>${esc(PAT[s.bestPid].name)}</small>` : ''}</div>
-    <div class="stat"><small>Rounds won</small><b class="num">${s.roundsWon}</b></div>
-    <div class="stat"><small>Twists</small><b class="num">${fmt(s.twists)}</b></div>
-  </div>
-  <p class="muted" style="text-align:center;margin-top:10px;font-size:14px">Seed ${esc(RUN.seed)} · ${esc(CUBE[RUN.cubeType].name)} cube</p>`;
+  return `<div class="panel stats" style="--p:2"><div class="counts">${cnt('Reached', exShort(RUN.ex).replace(` of ${EXHIBITIONS}`, ''))}${cnt('Best play', fmt(s.bestPlay))}</div>
+    <div class="counts">${cnt('Rounds won', String(s.roundsWon))}${cnt('Twists', fmt(s.twists))}</div>
+    <p class="muted small center">${s.bestPid ? `Best pattern: ${esc(PAT[s.bestPid].name)} · ` : ''}Seed ${esc(RUN.seed)} · ${esc(CUBE[RUN.cubeType].name)} cube</p></div>`;
 }
 function scrOver() {
   if (!RUN.counted) { const fresh = noteRun(RUN) || []; finishRun(RUN, false); RUN.fresh = fresh; saveAll(); }
   const rd = RUN.round;
   const crit = rd && rd.critic ? CRITIC[rd.critic] : null;
-  return `${topBar('Run over', exLabel(RUN.ex))}
-    <div class="big-result"><div class="emoji" aria-hidden="true">${crit ? crit.icon : '🥀'}</div><h1>${RUN.endless ? 'The encore is over' : 'The critics weren’t impressed'}</h1><p>${rd ? `You scored <b class="num">${fmt(rd.score)}</b> of ${fmt(rd.target)}${crit ? ` against ${esc(crit.name)}` : ''}.` : ''}</p></div>
+  return `${topBar(exLabel(RUN.ex), 'Run over')}
+    <div class="result"><div class="stamp bad" aria-hidden="true">DNF</div><h2 class="big">${RUN.endless ? 'The rescrambles are over' : 'Did not finish'}</h2><p>${rd ? `You scored <b class="num">${fmt(rd.score)}</b> of ${fmt(rd.target)}${crit ? ` against ${esc(crit.name)}` : ''}.` : ''}</p></div>
     ${runStats()}${unlockNote()}
     <div class="spacer"></div>
-    <div class="bottom-bar" style="display:grid;gap:10px"><button type="button" class="btn primary big wide" data-act="new">New run</button><button type="button" class="btn wide" data-act="endrun">Home</button></div>`;
+    <div class="bottom-bar stack"><button type="button" class="btn b-orange big wide" data-act="new">New run</button><button type="button" class="btn b-grey wide" data-act="endrun">Title screen</button></div>`;
 }
 function scrWon() {
   if (!RUN.winCounted) { RUN.fresh = noteRun(RUN) || []; META.wins++; RUN.winCounted = true; saveAll(); }
-  return `${topBar('Season won', exLabel(RUN.ex))}
-    <div class="big-result"><div class="emoji" aria-hidden="true">🏆</div><h1>You won the season!</h1><p>All eight exhibitions, and The Visionary too.</p></div>
+  return `${topBar(exLabel(RUN.ex), 'Solved')}
+    <div class="result"><div class="stamp good">Solved!</div><h2 class="big">You solved the cube!</h2><p>All eight stages, and ${esc(FINAL_CRITIC.name)} too.</p></div>
     ${runStats()}${unlockNote()}
     <div class="spacer"></div>
-    <div class="bottom-bar" style="display:grid;gap:10px"><button type="button" class="btn gold big wide" data-act="keepgoing">Keep going: endless encores</button><button type="button" class="btn wide" data-act="finish">Finish the run</button></div>`;
+    <div class="bottom-bar stack"><button type="button" class="btn b-green big wide" data-act="keepgoing">Keep going: endless rescrambles</button><button type="button" class="btn b-grey wide" data-act="finish">Finish the run</button></div>`;
 }
-const unlockNote = () => ((RUN.fresh || []).length ? `<div class="card" style="margin-top:12px;text-align:center"><b>New cube unlocked:</b> ${RUN.fresh.map(id => `${CUBE[id].icon} ${esc(CUBE[id].name)}`).join(', ')}</div>` : '');
+const unlockNote = () => ((RUN.fresh || []).length ? `<div class="panel unlock" style="--p:3">${RUN.fresh.map(id => `<span class="co-art">${ART.cube(id, 9)}</span>`).join('')}<p><b class="big">New cube unlocked</b>${RUN.fresh.map(id => esc(CUBE[id].name)).join(', ')}</p></div>` : '');
 
 /* ---------- the collection book ---------- */
 function scrBook() {
-  const tabs = [['charms', 'Charms'], ['patterns', 'Patterns'], ['stickers', 'Stickers'], ['critics', 'Critics'], ['stats', 'Stats']];
-  let body = '';
+  const tabs = [['charms', 'Charms'], ['patterns', 'Patterns'], ['stickers', 'Stickers'], ['critics', 'Bosses'], ['stats', 'Stats']];
   const t = UI.bookTab;
+  let body = '';
   if (t === 'charms') {
     const seenN = CHARMS.filter(c => META.seen.includes(c.id)).length;
-    body = `<p class="muted" style="margin-bottom:10px">${seenN} of ${CHARMS.length} found. Charms join the book when you see them in a shop or pack.</p>
-      <div class="book-grid">${CHARMS.map(c => META.seen.includes(c.id) ? `<button type="button" class="pin r${c.rarity}" data-act="bookcharm" data-id="${c.id}" aria-label="${esc(c.name)}">${c.icon}</button>` : '<span class="pin unseen" aria-label="Not found yet">?</span>').join('')}</div>`;
-  } else if (t === 'patterns') body = `<div class="pat-list">${PATTERNS.map(p => `<div class="pat-row">${mini(p.id)}<div class="pr-main"><b>${esc(p.name)}</b><small>${esc(p.text)}</small></div><div class="pr-score">${p.pts} × ${p.mult}<br><span class="muted">played ${META.patterns[p.id] || 0}</span></div></div>`).join('')}</div>`;
-  else if (t === 'stickers') body = `<div class="pat-list">${['plain', ...SPECIAL_KINDS].map((k, i) => `<div class="pat-row">${stickerSVG({ c: i % 6, k }, 40)}<div class="pr-main"><b>${esc(KINDS[k].name)}</b><small>${esc(KINDS[k].text)}</small></div></div>`).join('')}
-      ${COLOURS.map((c, i) => `<div class="pat-row">${stickerSVG({ c: i, k: 'plain' }, 40)}<div class="pr-main"><b>${esc(c.name)}</b><small>Symbol: ${esc({ leaf: 'a leaf', sun: 'a sun', flower: 'a flower', cloud: 'a cloud', wave: 'waves', berry: 'berries' }[c.sym])}</small></div></div>`).join('')}</div>`;
-  else if (t === 'critics') body = `<div class="pat-list">${CRITICS.concat([FINAL_CRITIC]).map(c => { const met = META.critics.includes(c.id); return `<div class="pat-row"><span style="font-size:30px;width:40px;text-align:center" aria-hidden="true">${met ? c.icon : '❔'}</span><div class="pr-main"><b>${esc(met ? c.name : 'Not beaten yet')}</b><small>${esc(met ? c.text : c.id === 'visionary' ? 'Waits at the end of the season.' : 'Beat this critic to learn their rule.')}</small></div></div>`; }).join('')}</div>`;
-  else body = `<div class="statgrid">
-      <div class="stat"><small>Runs</small><b class="num">${META.runs}</b></div><div class="stat"><small>Seasons won</small><b class="num">${META.wins}</b></div>
-      <div class="stat"><small>Best exhibition</small><b class="num">${META.bestEx}</b></div><div class="stat"><small>Best play</small><b class="num">${fmt(META.bestPlay)}</b>${META.bestPid ? `<small>${esc(PAT[META.bestPid].name)}</small>` : ''}</div>
-      <div class="stat"><small>Twists ever</small><b class="num">${fmt(META.twists)}</b></div><div class="stat"><small>Charms found</small><b class="num">${META.seen.length}</b></div></div>
-      ${META.history.length ? `<div class="section-title">Recent runs</div><div class="pat-list">${META.history.map(h => `<div class="pat-row"><span style="font-size:24px" aria-hidden="true">${h.won ? '🏆' : '🎨'}</span><div class="pr-main"><b>${esc(h.won ? 'Won the season' : `Reached exhibition ${h.ex}`)}</b><small>${esc(CUBE[h.cube] ? CUBE[h.cube].name : '')} · seed ${esc(h.seed)} · best play ${fmt(h.best)}</small></div></div>`).join('')}</div>` : ''}`;
-  return `<div class="page-head"><button type="button" class="icon-btn" data-act="home" aria-label="Back">${icon('left')}</button><h1>Collection</h1></div>
+    body = `<p class="muted small">${seenN} of ${CHARMS.length} found. Charms join the book when you see them in a shop or pack.</p>
+      <div class="book-grid">${CHARMS.map((c, i) => (META.seen.includes(c.id) ? cardHtml(cardLook('charm', c.id), { size: 'md', act: 'bookcharm', data: { id: c.id }, i: i % 10 }) : `<span class="card md unseen" style="--i:${i % 10}" role="img" aria-label="Not found yet">?</span>`)).join('')}</div>`;
+  } else if (t === 'patterns') {
+    body = `<div class="list">${PATTERNS.map(p => `<div class="panel row-item">${mini(p.id)}<div class="ri-main"><b class="big">${esc(p.name)}</b><small>${esc(p.text)}</small></div><div class="ri-side num">${p.pts} × ${p.mult}<small>played ${META.patterns[p.id] || 0}</small></div></div>`).join('')}</div>`;
+  } else if (t === 'stickers') {
+    const symName = { leaf: 'a leaf', sun: 'a sun', heart: 'a heart', cloud: 'a cloud', wave: 'waves', citrus: 'a slice of orange' };
+    body = `<div class="list">${['plain', ...SPECIAL_KINDS].map((k, i) => `<div class="panel row-item">${stickerSVG({ c: i % 6, k }, 40)}<div class="ri-main"><b class="big">${esc(KINDS[k].name)}</b><small>${esc(KINDS[k].text)}</small></div></div>`).join('')}
+      ${COLOURS.map((c, i) => `<div class="panel row-item">${stickerSVG({ c: i, k: 'plain' }, 40)}<div class="ri-main"><b class="big">${esc(c.name)}</b><small>Symbol, if you switch symbols on: ${esc(symName[c.sym] || c.sym)}</small></div></div>`).join('')}</div>`;
+  } else if (t === 'critics') {
+    body = `<div class="list">${CRITICS.concat([FINAL_CRITIC]).map(c => {
+      const met = META.critics.includes(c.id);
+      return `<div class="panel row-item">${met ? tokenHtml(c, 'md') : '<span class="tok md unknown" aria-hidden="true">?</span>'}<div class="ri-main"><b class="big">${esc(met ? c.name : 'Not beaten yet')}</b><small>${esc(met ? c.text : c.id === 'visionary' ? 'Waits at the end of the solve.' : 'Beat this boss to learn its rule.')}</small></div></div>`;
+    }).join('')}</div>`;
+  } else {
+    body = `<div class="panel stats"><div class="counts">${cnt('Runs', String(META.runs))}${cnt('Wins', String(META.wins))}${cnt('Best stage', String(META.bestEx))}</div>
+      <div class="counts">${cnt('Best play', fmt(META.bestPlay))}${cnt('Twists ever', fmt(META.twists))}${cnt('Charms found', String(META.seen.length))}</div>
+      ${META.bestPid ? `<p class="muted small center">Best play was a ${esc(PAT[META.bestPid].name)}</p>` : ''}</div>
+      ${META.history.length ? `<div class="label">Recent runs</div><div class="list">${META.history.map(h => `<div class="panel row-item"><span class="hist${h.won ? ' won' : ''}" aria-hidden="true">${h.won ? 'WIN' : h.ex}</span><div class="ri-main"><b class="big">${esc(h.won ? 'Solved the cube' : `Reached stage ${h.ex}`)}</b><small>${esc(CUBE[h.cube] ? CUBE[h.cube].name : '')} · seed ${esc(h.seed)} · best play ${fmt(h.best)}</small></div></div>`).join('')}</div>` : ''}`;
+  }
+  return `<div class="page-head"><button type="button" class="icon-btn" data-act="home" aria-label="Back">${icon('left')}</button><h1 class="big">Collection</h1></div>
     <div class="tabs" role="tablist">${tabs.map(([id, l]) => `<button type="button" role="tab" aria-selected="${t === id}" data-act="booktab" data-id="${id}">${l}</button>`).join('')}</div>
-    <div style="margin-top:12px">${body}</div>`;
+    <div class="book-body">${body}</div>`;
 }
 
 /* ---------- sheets ---------- */
@@ -526,18 +778,18 @@ function charmSheet(uid) {
   const v = d.val ? d.val(inst) : '';
   const canSell = !UI.busy && ['shop', 'round', 'intro'].includes(RUN.phase) && !RUN.pack;
   const copyNote = d.copy ? (() => { const r = resolveCharms(RUN.charms)[i]; return r.def ? `Copying ${CHARM[r.st.id].name}.` : 'Nothing to copy right now.'; })() : '';
-  openSheet(`${sheetHead(d.icon, d.name, `${RARITY[d.rarity]} charm · ${i + 1} of ${RUN.charms.length}`)}
-    <p>${esc(d.text)}</p>${v ? `<span class="value">Now ${esc(v)}</span>` : ''}${copyNote ? `<p class="muted" style="margin-top:8px">${esc(copyNote)}</p>` : ''}
-    <div class="btn-row"><button type="button" class="btn" data-act="mvl" ${i === 0 ? 'disabled' : ''}>${icon('left')}Move left</button><button type="button" class="btn" data-act="mvr" ${i === RUN.charms.length - 1 ? 'disabled' : ''}>Move right${icon('right')}</button></div>
-    <div class="btn-row"><button type="button" class="btn ghost" data-act="sell" ${canSell ? '' : 'disabled'}>${icon('coin')}Sell for $${sellValue(RUN, inst)}</button></div>`, {
+  openSheet(`${sheetHead(sprImg(d.spr, d.rarity, 48), d.name, `${RARITY[d.rarity]} charm · ${i + 1} of ${RUN.charms.length}`)}
+    <p>${esc(d.text)}</p>${v ? `<span class="value">Now ${esc(v)}</span>` : ''}${copyNote ? `<p class="muted">${esc(copyNote)}</p>` : ''}
+    <div class="btn-row"><button type="button" class="btn b-grey" data-act="mvl" ${i === 0 ? 'disabled' : ''}>${icon('left')}Left</button><button type="button" class="btn b-grey" data-act="mvr" ${i === RUN.charms.length - 1 ? 'disabled' : ''}>Right${icon('right')}</button></div>
+    <div class="btn-row"><button type="button" class="btn b-orange" data-act="sell" ${canSell ? '' : 'disabled'}>Sell for $${sellValue(RUN, inst)}</button></div>`, {
     label: d.name,
     act: {
       mvl: () => { moveCharm(RUN, uid, -1); refreshTray(); charmSheet(uid); },
       mvr: () => { moveCharm(RUN, uid, 1); refreshTray(); charmSheet(uid); },
       sell: (a, e, sh) => {
-        if (a.dataset.sure !== '1') { a.dataset.sure = '1'; a.innerHTML = `${icon('coin')}Tap again to sell for $${sellValue(RUN, inst)}`; return; }
+        if (a.dataset.sure !== '1') { a.dataset.sure = '1'; a.textContent = `Tap again to sell for $${sellValue(RUN, inst)}`; return; }
         const r = sellCharm(RUN, uid);
-        if (r.ok) { sfx('coin'); toast(`Sold ${esc(d.name)} for $${r.v}.`); }
+        if (r.ok) { sfx('sell'); toast(`Sold ${esc(d.name)} for $${r.v}.`); }
         sh.close(); refreshTray();
       },
     },
@@ -554,41 +806,30 @@ function toolSheet(uid) {
   const t = TOOL[inst.id];
   const inRound = RUN.phase === 'round' && !UI.busy;
   const usable = t.pick > 0 ? inRound : !UI.busy;
-  openSheet(`${sheetHead(t.icon, t.name, 'Tool · used once')}<p>${esc(t.text)}</p>${t.pick > 0 && !inRound ? '<p class="muted">Use it during a round, on stickers on the front face.</p>' : ''}
-    <div class="btn-row"><button type="button" class="btn primary" data-act="use" ${usable ? '' : 'disabled'}>${t.pick > 0 ? 'Pick stickers' : 'Use it'}</button><button type="button" class="btn ghost" data-act="sell" ${UI.busy ? 'disabled' : ''}>Sell for $1</button></div>`, {
+  openSheet(`${sheetHead(sprImg(t.spr, 'tool', 48), t.name, 'Tool · used once')}<p>${esc(t.text)}</p>${t.pick > 0 && !inRound ? '<p class="muted">Use it during a round, on stickers on the front face.</p>' : ''}
+    <div class="btn-row"><button type="button" class="btn b-green" data-act="use" ${usable ? '' : 'disabled'}>${t.pick > 0 ? 'Pick stickers' : 'Use it'}</button><button type="button" class="btn b-orange" data-act="sell" ${UI.busy ? 'disabled' : ''}>Sell for $1</button></div>`, {
     label: t.name,
     act: {
       use: (a, e, sh) => { sh.close(); if (t.pick > 0) armTool(uid); else useNow(uid, []); },
-      sell: (a, e, sh) => { sellTool(RUN, uid); sfx('coin'); sh.close(); if (UI.tool === uid) cancelTool(); refreshTray(); },
+      sell: (a, e, sh) => { sellTool(RUN, uid); sfx('sell'); sh.close(); if (UI.tool === uid) cancelTool(); refreshTray(); },
     },
   });
 }
 function stickerSheet(s, where, snobbed) {
   const colour = snobbed ? `${COLOURS[RUN.round.snob[0]].name.toLowerCase()} or ${COLOURS[RUN.round.snob[1]].name.toLowerCase()}` : COLOURS[s.c].name.toLowerCase();
   const name = s.k === 'stone' ? 'Stone sticker' : s.k === 'wild' ? 'Wild sticker' : `${s.k === 'plain' ? '' : KINDS[s.k].name + ' '}${colour} sticker`;
-  openSheet(`${sheetHead(stickerSVG(s, 48), name.charAt(0).toUpperCase() + name.slice(1), esc(where))}<p>${esc(KINDS[s.k].text)}</p>${snobbed ? '<p class="muted">The Colour Snob makes these two colours look the same this round.</p>' : ''}`, { label: name });
-}
-function itemSheet(i) {
-  const it = RUN.shop.items[i];
-  if (!it || it.sold) return;
-  const inf = itemInfo(it);
-  const full = (it.type === 'charm' && RUN.charms.length >= charmSlots(RUN)) || (it.type === 'tool' && RUN.tools.length >= toolSlots(RUN));
-  openSheet(`${sheetHead(inf.icon, inf.name, esc(inf.kind))}<p>${esc(inf.text)}</p>${full ? `<p class="muted" style="margin-top:8px">Your ${it.type} slots are full. Sell one first.</p>` : ''}
-    <div class="btn-row"><button type="button" class="btn gold" data-act="buy" ${RUN.coins < it.price || full ? 'disabled' : ''}>${icon('coin')}Buy for $${it.price}</button></div>`, {
-    label: inf.name,
-    act: { buy: (a, e, sh) => { const r = buyItem(RUN, i); if (!r.ok) { toast(esc(r.why || 'Can’t buy that.')); return; } sfx('buy'); sh.close(); render(); } },
-  });
+  openSheet(`${sheetHead(stickerSVG(s, 48), name.charAt(0).toUpperCase() + name.slice(1), esc(where))}<p>${esc(KINDS[s.k].text)}</p>${snobbed ? `<p class="muted">${esc(CRITIC.coloursnob.name)}: these two colours look the same this round.</p>` : ''}`, { label: name });
 }
 function menuSheet() {
   const inRun = UI.screen === 'run' && RUN;
   openSheet(`${sheetHead('', 'Menu')}
-    <div style="display:grid;gap:10px">
-      <button type="button" class="btn wide" data-act="howto">${icon('help')}How to play</button>
-      <button type="button" class="btn wide" data-act="pats">${icon('map')}Patterns and scores</button>
-      ${inRun ? `<button type="button" class="btn wide" data-act="coll">${icon('book')}Your sticker collection</button>` : ''}
-      <button type="button" class="btn wide" data-act="settings">${icon('gear')}Settings</button>
-      <button type="button" class="btn wide" data-act="home">Home</button>
-      ${inRun && !['over', 'won'].includes(RUN.phase) ? `<button type="button" class="btn ghost wide" data-act="abandon">${icon('flag')}Give up this run</button>` : ''}
+    <div class="menu-list">
+      <button type="button" class="btn b-grey wide" data-act="howto">${icon('help')}How to play</button>
+      <button type="button" class="btn b-grey wide" data-act="pats">${icon('map')}Patterns and scores</button>
+      ${inRun ? `<button type="button" class="btn b-grey wide" data-act="coll">${icon('book')}Your sticker collection</button>` : ''}
+      <button type="button" class="btn b-grey wide" data-act="settings">${icon('gear')}Settings</button>
+      <button type="button" class="btn b-grey wide" data-act="home">Title screen</button>
+      ${inRun && !['over', 'won'].includes(RUN.phase) ? `<button type="button" class="btn b-red wide" data-act="abandon">${icon('flag')}Give up this run</button>` : ''}
     </div>`, {
     label: 'Menu',
     act: {
@@ -602,10 +843,10 @@ function menuSheet() {
   });
 }
 function patternsSheet() {
-  openSheet(`${sheetHead('', 'Patterns', 'Points × mult, at your level')}<div class="pat-list">${PATTERNS.slice().reverse().map(p => {
+  openSheet(`${sheetHead('', 'Patterns', 'Points × mult, at your level')}<div class="list">${PATTERNS.slice().reverse().map(p => {
     const L = lvl(p.id);
-    return `<div class="pat-row">${mini(p.id)}<div class="pr-main"><b>${esc(p.name)}${L > 1 ? ` · level ${L}` : ''}</b><small>${esc(p.text)}</small></div><div class="pr-score">${p.pts + (L - 1) * p.lp} × ${p.mult + (L - 1) * p.lm}</div></div>`;
-  }).join('')}</div><p class="muted" style="margin-top:10px;font-size:14px">Each sticker that scores adds 5 points. The best pattern on the front face is the one that plays.</p>`, { label: 'Patterns' });
+    return `<div class="panel row-item">${mini(p.id)}<div class="ri-main"><b class="big">${esc(p.name)}${L > 1 ? ` · level ${L}` : ''}</b><small>${esc(p.text)}</small></div><div class="ri-side num">${p.pts + (L - 1) * p.lp} × ${p.mult + (L - 1) * p.lm}</div></div>`;
+  }).join('')}</div><p class="muted small">Each sticker that scores adds 5 points. The best pattern on the front face is the one that plays.</p>`, { label: 'Patterns' });
 }
 function bagSheet(all) {
   const rd = RUN.round;
@@ -614,44 +855,55 @@ function bagSheet(all) {
   const counts = COLOURS.map((c, i) => `${c.name} ${list.filter(s => s.c === i && s.k !== 'stone' && s.k !== 'wild').length}`).join(' · ');
   const special = SPECIAL_KINDS.map(k => [k, list.filter(s => s.k === k).length]).filter(x => x[1]).map(([k, n]) => `${KINDS[k].name} ${n}`).join(' · ');
   openSheet(`${sheetHead('', all ? 'Your collection' : 'Your bag', all ? `${list.length} stickers` : `${list.length} waiting to drop in when stickers peel off`)}
-    <p class="muted" style="font-size:14px">${esc(counts)}${special ? `<br>${esc(special)}` : ''}</p>
-    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px">${list.map(s => stickerSVG(s, 34)).join('')}</div>`, { label: all ? 'Your collection' : 'Your bag' });
+    <p class="muted small">${esc(counts)}${special ? `<br>${esc(special)}` : ''}</p>
+    <div class="bag">${list.map(s => stickerSVG(s, 34)).join('')}</div>`, { label: all ? 'Your collection' : 'Your bag' });
 }
 function mapSheet() {
   const st = HOST.state();
   if (!st) return;
   openSheet(`${sheetHead('', 'The whole cube', 'Laid flat, as you’re holding it')}<canvas class="net-big" id="netbig" width="380" height="285"></canvas>
-    <p class="muted" style="font-size:14px;margin-top:8px">The front face is outlined. Swipe on the cube to twist; drag beside it to turn.</p>`, { label: 'The whole cube' });
+    <p class="muted small">The front face is outlined. Drag a row to twist it; drag beside the cube to turn it.</p>`, { label: 'The whole cube' });
   const c = $('#netbig');
   const w = Math.min(380, c.getBoundingClientRect().width || 380);
   drawNet(c, st, w, w * 0.75, { symbols: true, labels: true });
 }
 function howtoSheet() {
   openSheet(`${sheetHead('', 'How to play')}<div class="howto">
-    <p>You’re a painter, and the cube is your canvas. Each run is a season of eight exhibitions with three rounds each: a Sketch, a Canvas and a Critic.</p>
-    <h3>Twist</h3><p>Swipe across a row or column to twist it. You get about 15 twists a round. Undo is free until you play. Drag beside the cube, or tap the arrows, to turn the whole cube. Turning is always free.</p>
-    <h3>Play the front face</h3><p>The face pointing at you is your hand. Its best pattern scores: points × mult. Then those stickers peel off and new ones drop in from your bag. You get 4 plays to reach the round’s target.</p>
+    <p>Cubist is a roguelike played on a twisting cube. A run has eight stages, named after the steps of a beginner’s solve, from White Cross to Final Solve. Each stage has Round 1, Round 2 and a Boss.</p>
+    <h3 class="big">Twist</h3><p>Drag a row or column to twist it: it follows your finger and snaps into place. You get about 15 twists a round, and undo is free until you play. Drag beside the cube, or tap the arrows, to turn the whole cube. Turning is always free.</p>
+    <h3 class="big">Play the front face</h3><p>The face pointing at you is your hand. Its best pattern scores: points × mult. Then those stickers peel off and new ones drop in from your bag. You get 4 plays to reach the round’s target.</p>
     <ul>${PATTERNS.slice().reverse().map(p => `<li><b>${esc(p.name)}</b> (${p.pts} × ${p.mult}): ${esc(p.text)}</li>`).join('')}</ul>
-    <h3>Stickers</h3><p>Every colour has its own symbol: a leaf, sun, flower, cloud, waves or berries. Special stickers do more:</p>
+    <h3 class="big">Stickers</h3><p>Plain stickers score 5 points. Special stickers do more:</p>
     <ul>${SPECIAL_KINDS.map(k => `<li><b>${esc(KINDS[k].name)}</b>: ${esc(KINDS[k].text)}</li>`).join('')}</ul>
-    <h3>The shop</h3><p>Win a round to earn money: a reward, $1 for each spare play, and $1 interest for every $5 you’ve saved (up to $5). Spend it on charms (they change the rules, left to right), tools (change stickers on the front face), Studies (level up a pattern), packs and one studio upgrade each exhibition.</p>
-    <h3>Critics</h3><p>The third round of every exhibition is a critic with a rule of their own. The Visionary waits at the end of the season. Win the season and you can keep going in endless encores.</p>
+    <h3 class="big">The shop</h3><p>Win a round to earn money: a reward, $1 for each spare play, and $1 interest for every $5 you’ve saved (up to $5). Tap a card to lift it and read it, then buy it. Charms change the rules (they work left to right), tools change stickers on the front face, Algorithms level up a pattern, packs let you choose one of a few, and each stage has one upgrade that lasts all run.</p>
+    <h3 class="big">Bosses</h3><p>The third round of every stage is a boss with a rule of its own. ${esc(FINAL_CRITIC.name)} waits at the end. Solve the cube and you can keep going in endless rescrambles.</p>
   </div>`, { label: 'How to play' });
 }
 function settingsSheet() {
   const sw = (id, label, sub, on) => `<label class="setting"><span class="st-main">${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="switch"><input type="checkbox" name="${id}" ${on ? 'checked' : ''}><span></span></span></label>`;
   const seg = (id, label, opts) => `<div class="setting"><span class="st-main">${label}</span><span class="seg" role="group" aria-label="${label}">${opts.map(([v, l]) => `<button type="button" data-act="seg" data-id="${id}" data-v="${v}" aria-pressed="${SET[id] === v}">${l}</button>`).join('')}</span></div>`;
   const html = () => `${sheetHead('', 'Settings')}
-    ${sw('sound', 'Sound', 'Quiet clicks and chimes. Follows your silent switch.', SET.sound)}
+    ${sw('sound', 'Sound', 'Arcade blips and chimes. Follows your silent switch.', SET.sound)}
     ${sw('fast', 'Quick scoring', 'Shorter scoring animations', SET.fast)}
     ${sw('map', 'Cube map', 'A small flat map of every face, beside the cube', SET.map)}
-    ${seg('theme', 'Theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']])}
+    ${sw('symbols', 'Colour symbols', 'A small symbol on every sticker, so colour is never the only clue', SET.symbols)}
+    ${sw('retro', 'Retro screen', 'Scanlines and darker corners, like an old arcade screen', SET.retro)}
+    ${sw('pixelText', 'Pixel text', 'Turn off for an easier-to-read font in longer text', SET.pixelText)}
     ${seg('motion', 'Motion', [['auto', 'Auto'], ['reduced', 'Less']])}
-    <div class="btn-row"><button type="button" class="btn ghost" data-act="reset">Reset progress</button></div>
-    <p class="muted" style="font-size:13.5px;margin-top:14px">Cubist ${APP_VERSION}. Everything is saved on this phone only. Works offline.</p>`;
+    <div class="btn-row"><button type="button" class="btn b-grey" data-act="reset">Reset progress</button></div>
+    <div class="about"><p>Cubist ${APP_VERSION}. Everything is saved on this phone only. Works offline.</p>
+    <p>Icons: game-icons.net, by Lorc, Delapouite, Skoll, Caro Asercion, DarkZaitzev and Sbed (CC BY 3.0), redrawn as pixel art. Fonts: Jersey 10 and DotGothic16 (SIL Open Font License).</p></div>`;
   openSheet(html(), {
     label: 'Settings',
-    change: (e, sh) => { const el = e.target; if (['sound', 'fast', 'map'].includes(el.name)) { SET[el.name] = el.checked; saveAll(); if (el.name === 'map' && UI.screen === 'run' && RUN && RUN.phase === 'round') render(); } },
+    change: (e, sh) => {
+      const el = e.target;
+      if (!['sound', 'fast', 'map', 'symbols', 'retro', 'pixelText'].includes(el.name)) return;
+      SET[el.name] = el.checked;
+      saveAll();
+      applyTheme();
+      if (el.name === 'map' && UI.screen === 'run' && RUN && RUN.phase === 'round') render();
+      if (UI.view) UI.view.draw();
+    },
     act: {
       seg: (a, e, sh) => { SET[a.dataset.id] = a.dataset.v; saveAll(); applyTheme(); sh.set(html()); if (UI.view) UI.view.draw(); },
       reset: (a, e, sh) => {
@@ -691,53 +943,61 @@ function coachLater(id, sel, title, text) {
 }
 
 /* ---------- taps ---------- */
+const inShop = () => UI.screen === 'run' && RUN && RUN.phase === 'shop' && !RUN.pack;
 const ACT = {
-  continue: () => { UI.screen = 'run'; if (RUN.phase === 'over' || RUN.phase === 'won') render(); else render(); },
+  continue: () => { UI.screen = 'run'; render(); },
   new: () => { UI.newCube = META.unlocked.includes(UI.newCube) ? UI.newCube : 'classic'; go('new'); },
   home: () => { cancelTool(); go('home'); },
   howto: () => howtoSheet(), book: () => go('book'), settings: () => settingsSheet(), menu: () => menuSheet(),
-  pickcube: a => { if (!META.unlocked.includes(a.dataset.id)) { toast(esc(CUBE[a.dataset.id].unlock.text)); return; } UI.newCube = a.dataset.id; render(); },
+  pickcube: a => { if (!META.unlocked.includes(a.dataset.id)) { toast(esc(CUBE[a.dataset.id].unlock.text)); sfx('nope'); return; } UI.newCube = a.dataset.id; sfx('tap'); render(); },
   startrun: () => {
     if (RUN && !RUN.counted) finishRun(RUN, false);
     const seed = ($('#seed') && $('#seed').value.trim()) || '';
     RUN = newRun({ cube: UI.newCube, seed: seed || undefined });
     noteRun(RUN);
     UI.screen = 'run';
+    sfx('buy');
     render();
   },
-  start: () => { if (startRound(RUN)) { sfx('tap'); render(); } },
+  start: () => {
+    if (!startRound(RUN)) return;
+    render();
+    const crit = activeCritic(RUN);
+    if (crit) { sfx('boss'); fxBanner(CRITIC[crit].name, CRITIC[crit].text, 'boss', 1700); }
+    else { sfx('tap'); fxBanner(RUN.round.stage === 2 ? 'Boss' : STAGES[RUN.round.stage].name, `Score ${fmt(RUN.round.target)}`, '', 900); }
+  },
   play: () => doPlay(),
   undo: () => { if (!UI.busy && undo(RUN)) { sfx('tap'); afterChange(); } },
-  turn: a => HOST.onTurn(+a.dataset.axis, +a.dataset.dir),
+  turn: a => { if (UI.view) UI.view.commitTurn(+a.dataset.axis, +a.dataset.dir); },
   patterns: () => patternsSheet(),
   map: () => mapSheet(),
   bag: () => bagSheet(false),
-  charm: a => charmSheet(+a.dataset.uid),
-  tool: a => { if (UI.tool === +a.dataset.uid) { cancelTool(); return; } toolSheet(+a.dataset.uid); },
+  charm: a => { if (inShop()) setPick({ zone: 'charm', uid: +a.dataset.uid }); else charmSheet(+a.dataset.uid); },
+  tool: a => {
+    if (inShop()) { setPick({ zone: 'tool', uid: +a.dataset.uid }); return; }
+    if (UI.tool === +a.dataset.uid) { cancelTool(); return; }
+    toolSheet(+a.dataset.uid);
+  },
   toolcancel: () => cancelTool(),
   tooluse: () => useNow(UI.tool, UI.sel.slice()),
   collect: () => { if (collect(RUN)) { sfx('coin'); render(); } },
-  item: a => itemSheet(+a.dataset.i),
-  pack: a => {
-    const r = buyPack(RUN, +a.dataset.i);
-    if (!r.ok) { if (r.why) toast(esc(r.why)); sfx('nope'); return; }
-    sfx('buy'); noteRun(RUN); render();
-  },
-  packpick: a => { const r = pickFromPack(RUN, +a.dataset.i); if (!r.ok) { toast(esc(r.why)); sfx('nope'); return; } sfx('buy'); render(); },
-  packskip: () => { skipPack(RUN); render(); },
-  upgrade: () => {
-    const u = UPGRADE[RUN.upgradeOffer];
-    openSheet(`${sheetHead(u.icon, u.name, 'Studio upgrade · lasts all run')}<p>${esc(u.text)}</p><div class="btn-row"><button type="button" class="btn gold" data-act="buy" ${RUN.coins < UPGRADE_COST ? 'disabled' : ''}>${icon('coin')}Buy for $${UPGRADE_COST}</button></div>`, {
-      label: u.name, act: { buy: (b, e, sh) => { const r = buyUpgrade(RUN); if (!r.ok) { toast(esc(r.why || '')); return; } sfx('buy'); sh.close(); render(); } },
-    });
-  },
-  reroll: () => { const r = reroll(RUN); if (!r.ok) { if (r.why) toast(esc(r.why)); return; } sfx('turn'); noteRun(RUN); render(); },
+  pick: a => { if (inShop()) setPick({ zone: a.dataset.zone, i: +a.dataset.i }); },
+  buy: () => shopBuy(),
+  sell: () => shopSell(),
+  mvl: () => { if (UI.pick && moveCharm(RUN, UI.pick.uid, -1)) { sfx('tap'); render(); } },
+  mvr: () => { if (UI.pick && moveCharm(RUN, UI.pick.uid, 1)) { sfx('tap'); render(); } },
+  usetool: () => { if (UI.pick && UI.pick.zone === 'tool') useNow(UI.pick.uid, []); },
+  reroll: () => { const r = reroll(RUN); if (!r.ok) { if (r.why) toast(esc(r.why)); sfx('nope'); return; } sfx('deal'); noteRun(RUN); render(); },
   leave: () => { if (leaveShop(RUN)) { sfx('tap'); render(); } },
   keepgoing: () => { if (keepGoing(RUN)) render(); },
   finish: () => { finishRun(RUN, true); RUN = null; saveAll(); go('home'); },
   endrun: () => { if (RUN && !RUN.counted) finishRun(RUN, false); RUN = null; saveAll(); go('home'); },
   booktab: a => { UI.bookTab = a.dataset.id; render(); },
-  bookcharm: a => { const d = CHARM[a.dataset.id]; openSheet(`${sheetHead(d.icon, d.name, `${RARITY[d.rarity]} charm · $${d.cost}`)}<p>${esc(d.text)}</p>`, { label: d.name }); },
+  bookcharm: a => { const d = CHARM[a.dataset.id]; openSheet(`${sheetHead(sprImg(d.spr, d.rarity, 48), d.name, `${RARITY[d.rarity]} charm · $${d.cost}`)}<p>${esc(d.text)}</p>`, { label: d.name }); },
+  packpick: a => setPackPick(+a.dataset.i),
+  packtake: () => packTake(),
+  packskip: () => { skipPack(RUN); UI.packPick = null; sfx('tap'); render(); },
+  noop: () => {},
 };
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-act]');
@@ -750,13 +1010,13 @@ document.addEventListener('keydown', e => {
   if (UI.screen !== 'run' || !RUN || RUN.phase !== 'round' || SHEET || e.metaKey || e.ctrlKey || e.altKey) return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
   const arrows = { ArrowLeft: [1, -1], ArrowRight: [1, 1], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-  if (arrows[e.key]) { e.preventDefault(); HOST.onTurn(...arrows[e.key]); return; }
+  if (arrows[e.key]) { e.preventDefault(); if (UI.view) UI.view.commitTurn(...arrows[e.key]); return; }
   if (e.key === 'Enter' && !e.repeat && document.activeElement && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); doPlay(); return; }
   if (e.key === 'z' || e.key === 'Z' || e.key === 'Backspace') { e.preventDefault(); ACT.undo(); return; }
   const k = e.key.toUpperCase();
-  if (NOTATION[k] && /^[RLUDFBMES]$/.test(k)) {
+  if (NOTATION[k] && /^[RLUDFBMES]$/.test(k) && UI.view) {
     e.preventDefault();
     const [axis, layer, dir] = NOTATION[k];
-    HOST.onTwist(axis, layer, e.shiftKey ? -dir : dir);
+    UI.view.commitTwist(axis, layer, e.shiftKey ? -dir : dir);
   }
 });

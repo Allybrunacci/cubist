@@ -3,10 +3,10 @@
 
 const K_EMPTY = -2, K_NONE = -3, K_WILD = -1;
 
-// How each sticker matches colours under the current rules. Purist: special stickers act plain.
+// How each sticker matches colours under the current rules. Competition Rules: special stickers act plain.
 function matcher(env) {
   const smudge = env.flags.has('smudge'), blank = env.flags.has('blankcanvas');
-  const group = c => (smudge ? [0, 1, 1, 3, 0, 5][c] : c);
+  const group = c => (smudge ? [0, 1, 2, 3, 0, 2][c] : c);
   return s => {
     if (!s) return K_EMPTY;
     const k = env.kind(s);
@@ -91,7 +91,7 @@ function rainbowCells(face, env) {
 }
 
 /* ---------- scoring ---------- */
-// The charms in order, with copiers (Tracing Paper, Forgery) pointed at what they copy.
+// The charms in order, with copiers (Copycat, Knock-off) pointed at what they copy.
 function resolveCharms(charms) {
   return charms.map((inst, i) => {
     let def = CHARM[inst.id], src = inst;
@@ -136,10 +136,10 @@ function scorePass(env, cand) {
   x.mul = v => { x.mult += v; log('m', v); };
   x.xm = v => { x.mult *= v; log('x', v); };
   x.cash = v => { x.money += v; log('$', v); };
-  const zero = (env.critic === 'grandiose' && cand.cells.length < 5 && cand.pid !== 'single' ? 'The Grandiose' : '')
-    || (env.critic === 'pedant' && env.played.includes(cand.pid) ? 'The Pedant' : '')
-    || (env.critic === 'traditionalist' && env.firstPid && env.firstPid !== cand.pid ? 'The Traditionalist' : '')
-    || (env.critic === 'grandiose' && cand.pid === 'single' ? 'The Grandiose' : '');
+  const zero = (env.critic === 'grandiose' && cand.cells.length < 5 && cand.pid !== 'single' ? CRITIC.grandiose.name : '')
+    || (env.critic === 'pedant' && env.played.includes(cand.pid) ? CRITIC.pedant.name : '')
+    || (env.critic === 'traditionalist' && env.firstPid && env.firstPid !== cand.pid ? CRITIC.traditionalist.name : '')
+    || (env.critic === 'grandiose' && cand.pid === 'single' ? CRITIC.grandiose.name : '');
   if (zero) return { pid: cand.pid, cells, diagonal: !!cand.diagonal, base, points: 0, mult: 0, total: 0, steps: [], money: 0, zero, luckyHits: 0, stones: 0 };
   const lucky = env.flags.has('fourleaf') ? 2 : 1;
   cells.forEach((cell, i) => {
@@ -171,11 +171,11 @@ function isColour(env, s, ci) {
   const k = env.kind(s);
   if (k === 'stone') return false;
   if (k === 'wild' || (env.flags.has('blankcanvas') && s.c === 3)) return true;
-  if (env.flags.has('smudge')) { const g = [0, 1, 1, 3, 0, 5]; return g[s.c] === g[ci]; }
+  if (env.flags.has('smudge')) { const g = [0, 1, 2, 3, 0, 2]; return g[s.c] === g[ci]; }
   return s.c === ci;
 }
 
-// What playing this face would do. With Mosaic every different pattern scores; otherwise the best one.
+// What playing this face would do. With Multi-Solve every different pattern scores; otherwise the best one.
 function evaluateFace(env) {
   const cands = findPatterns(env.face, env);
   if (!cands.length) return { passes: [], total: 0, cells: [] };

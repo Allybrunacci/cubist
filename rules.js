@@ -128,8 +128,9 @@ function scorePass(env, cand) {
     twistedSinceLast: env.twistedSinceLast, criticRound: env.criticRound, coins: env.coins, bagLeft: env.bagLeft,
     stonesOwned: env.stonesOwned, collectionSize: env.collectionSize, others: env.others, all: env.all,
     fullOther: env.fullOther, fullAll: env.fullAll, backPids: env.backPids,
+    tricksDone: env.tricksDone || 0, finishesOwned: env.finishesOwned || 0, centreMatches: env.centreMatches || 0, frontFinishes: env.frontFinishes || 0,
     patternsThisRound: new Set(env.played.concat([cand.pid])).size,
-    kind: env.kind, special: s => !!s && env.kind(s) !== 'plain', isColour: (s, ci) => isColour(env, s, ci),
+    kind: env.kind, finish: finishOf(env), special: s => !!s && env.kind(s) !== 'plain', isColour: (s, ci) => isColour(env, s, ci),
   };
   const log = (k, v) => x.steps.push({ k, v, src: x.src, cell: x.cur, points: x.points, mult: x.mult });
   x.pts = v => { x.points += v; log('p', v); };
@@ -157,6 +158,10 @@ function scorePass(env, cand) {
         if (env.rnd() < lucky / 5) { x.mul(20); x.luckyHits++; }
         if (env.rnd() < lucky / 15) { x.cash(20); x.luckyHits++; }
       }
+      const fin = x.finish(s);
+      if (fin === 'carbon') x.pts(30);
+      else if (fin === 'neon') x.mul(8);
+      else if (fin === 'glitter') x.xm(1.5);
       for (const c of env.charms) if (c.def && c.def.sticker) { x.src = { t: 'charm', uid: c.inst.uid }; c.def.sticker(x, c.st, s, cell); }
     }
   });
@@ -174,6 +179,51 @@ function isColour(env, s, ci) {
   if (env.flags.has('smudge')) { const g = [0, 1, 2, 3, 0, 2]; return g[s.c] === g[ci]; }
   return s.c === ci;
 }
+// A sticker's finish under the current rules (Competition Rules: none).
+const finishOf = env => (env.finish || (s => (s && s.f && FINISHES[s.f] && env.critic !== 'purist' ? s.f : null)));
+
+/* ---------- pretty patterns: the whole cube ---------- */
+// faces: the six faces as you see them (U L F R B D), 9 stickers each.
+function prettyPatterns(faces, env) {
+  const key = matcher(env);
+  const keys = faces.map(f => f.map(key));
+  const ok = (k, cells) => monoOf(k, cells, false) !== false;
+  const crossN = keys.filter(k => ok(k, [1, 3, 4, 5, 7])).length;
+  const xN = keys.filter(k => ok(k, [0, 2, 4, 6, 8])).length;
+  const checkN = keys.filter(k => {
+    const xc = monoOf(k, [0, 2, 4, 6, 8], false), ec = monoOf(k, EDGE_CELLS, false);
+    return xc !== false && ec !== false && (xc !== ec || xc === K_WILD || ec === K_WILD);
+  }).length;
+  const out = [];
+  // Six Spot: six different colours in the centres (a wild centre can be any colour that's missing).
+  const centres = keys.map(k => k[4]);
+  if (centres.every(c => c >= 0 || c === K_WILD)) {
+    const real = centres.filter(c => c >= 0);
+    if (new Set(real).size === real.length && new Set(real).size + centres.filter(c => c === K_WILD).length >= 6) out.push('sixspot');
+  }
+  // Wire: the middle rows of the left, front, right and back faces.
+  if ([1, 2, 3, 4].every(i => ok(keys[i], [3, 4, 5]))) out.push('wire');
+  if (crossN >= 3) out.push('plusminus');
+  if (xN >= 3) out.push('superflip');
+  if (checkN >= 3) out.push('checkered');
+  if (keys.every(k => ok(k, [0, 1, 2, 3, 4, 5, 6, 7, 8]))) out.push('solved');
+  return out;
+}
+// A pretty pattern multiplies the whole play: it goes on the last pass that scores. If the cube makes more than one,
+// the best one counts.
+function applyPretty(passes, env) {
+  const found = env.pretty || [];
+  if (!found.length) return [];
+  const last = passes.slice().reverse().find(p => !p.zero && p.total > 0);
+  if (!last) return [];
+  const id = found.reduce((a, b) => (PRETTY_BY[b].x > PRETTY_BY[a].x ? b : a));
+  const v = PRETTY_BY[id].x * (env.flags.has('patternbook') ? 2 : 1);
+  last.mult *= v;
+  last.steps.push({ k: 'x', v, src: { t: 'pretty', id }, cell: null, points: last.points, mult: last.mult });
+  last.total = Math.floor(last.points * Math.round(last.mult * 1000) / 1000);
+  last.pretty = [id];
+  return [id];
+}
 
 // What playing this face would do. With Multi-Solve every different pattern scores; otherwise the best one.
 function evaluateFace(env) {
@@ -189,6 +239,7 @@ function evaluateFace(env) {
     chosen = [...best.values()].sort((a, b) => PAT[a.c.pid].rank - PAT[b.c.pid].rank);
   } else chosen = [scored.reduce((a, b) => (better(b, a) > 0 ? b : a))];
   const passes = env.preview ? chosen.map(s => s.r) : chosen.map(s => scorePass(env, s.c));
+  const pretty = applyPretty(passes, env);
   const cells = [...new Set(passes.flatMap(p => p.cells))].sort((a, b) => a - b);
-  return { passes, total: passes.reduce((t, p) => t + p.total, 0), cells, pid: passes[passes.length - 1].pid };
+  return { passes, total: passes.reduce((t, p) => t + p.total, 0), cells, pid: passes[passes.length - 1].pid, pretty };
 }

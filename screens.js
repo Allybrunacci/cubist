@@ -4,7 +4,7 @@
 
 const UI = {
   screen: 'home', view: null, show: null, busy: false, skip: false, tool: null, sel: [], hl: new Set(), frozen: null,
-  bookTab: 'charms', newCube: 'classic', coach: null, pick: null, packPick: null, packFresh: false, dealKey: '',
+  bookTab: 'charms', newCube: 'classic', coach: null, pick: null, packPick: null, packFresh: false, dealKey: '', trick: null,
 };
 const exName = ex => (ex <= EXHIBITIONS ? STAGE_NAMES[ex - 1] : `Rescramble ${ex - EXHIBITIONS}`);
 const exLabel = ex => (ex <= EXHIBITIONS ? `Stage ${ex} · ${STAGE_NAMES[ex - 1]}` : `Rescramble ${ex - EXHIBITIONS}`);
@@ -22,29 +22,36 @@ function mini(pid, cells) {
 }
 
 /* ---------- cards and tokens ---------- */
-const BADGE = { 1: '#5B6672', 2: '#1F6FE5', 3: '#C62F35', 4: '#8E46D9', tool: '#B35F00', alg: '#1A7A3D', pack: '#4A525C', upgrade: '#8A6200', sticker: '#4A525C', boss: '#C62F35' };
+const BADGE = { 1: '#5B6672', 2: '#1F6FE5', 3: '#C62F35', 4: '#8E46D9', tool: '#B35F00', alg: '#1A7A3D', pack: '#4A525C', upgrade: '#8A6200', sticker: '#4A525C', boss: '#C62F35', trick: '#0E7F88' };
+const stickerName = (s, colour) => {
+  const base = s.k === 'stone' ? 'stone sticker' : s.k === 'wild' ? 'wild sticker' : `${s.k === 'plain' ? '' : KINDS[s.k].name.toLowerCase() + ' '}${colour || COLOURS[s.c].name.toLowerCase()} sticker`;
+  const n = (s.f && FINISHES[s.f] ? FINISHES[s.f].name.toLowerCase() + ' ' : '') + base;
+  return n.charAt(0).toUpperCase() + n.slice(1);
+};
+const stickerText = s => KINDS[s.k].text + (s.f && FINISHES[s.f] ? ` ${FINISHES[s.f].name}: ${FINISHES[s.f].text.charAt(0).toLowerCase()}${FINISHES[s.f].text.slice(1)}` : '');
 // What a card shows for anything you can hold, buy or pick.
 function cardLook(type, id, o) {
   if (type === 'charm') { const d = CHARM[id]; return { spr: d.spr, pal: d.rarity, rim: RARITY_RIM[d.rarity], name: d.name, text: d.text, kind: `${RARITY[d.rarity]} charm`, badge: BADGE[d.rarity] }; }
   if (type === 'tool') { const d = TOOL[id]; return { spr: d.spr, pal: 'tool', rim: '#FF9A1F', name: d.name, text: d.text, kind: 'Tool · used once', badge: BADGE.tool }; }
+  if (type === 'trick') { const d = TRICK[id]; return { spr: d.spr, pal: 'trick', rim: '#2CD4E0', name: d.name, text: `${d.moves}. ${d.text}`, kind: 'Finger trick · keep it', badge: BADGE.trick, cls: 'trk' }; }
   if (type === 'study') { const d = STUDY[id]; return { spr: d.spr, pal: 1, rim: '#2EB35A', name: d.name, text: `${d.text} Now level ${lvl(d.pid)}.`, kind: `Algorithm · ${PAT[d.pid].name}`, badge: BADGE.alg }; }
   if (type === 'pack') { const d = PACK[id]; return { spr: d.spr, pal: 'white', rim: '#0B1117', name: d.name, text: d.text, kind: 'Pack', badge: BADGE.pack, cls: 'pack pk-' + id }; }
   if (type === 'upgrade') { const d = UPGRADE[id]; return { spr: d.spr, pal: 'gold', rim: '#FFC93D', name: d.name, text: d.text, kind: 'Upgrade · lasts all run', badge: BADGE.upgrade, cls: 'upg' }; }
   // a sticker from a sticker pack
-  const name = o.k === 'stone' ? 'Stone sticker' : o.k === 'wild' ? 'Wild sticker' : `${KINDS[o.k].name} ${COLOURS[o.c].name.toLowerCase()} sticker`;
-  return { spr: `stk:${o.k}:${o.c}`, pal: 1, rim: '#F3F4F6', name, text: KINDS[o.k].text, kind: 'Sticker · yours for good', badge: BADGE.sticker };
+  return { spr: `stk:${o.k}:${o.c}${o.f ? ':' + o.f : ''}`, pal: 1, rim: o.f ? '#5CF9FF' : '#F3F4F6', name: stickerName(o), text: stickerText(o), kind: 'Sticker · yours for good', badge: BADGE.sticker };
 }
 function cardHtml(look, o = {}) {
   const size = o.size || 'md';
   const px = size === 'lg' ? 64 : size === 'sm' ? 30 : 40;
   const data = Object.entries(o.data || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('');
-  const tag = o.price != null ? `<span class="tag${o.poor ? ' poor' : ''}">$${o.price}</span>` : '';
+  const tag = o.price != null ? `<span class="tag${o.price === 0 ? ' free' : o.poor ? ' poor' : ''}">${o.price === 0 ? 'Free' : '$' + o.price}</span>` : '';
   const badge = o.badge ? `<span class="badge">${esc(o.badge)}</span>` : '';
   const cls = ['card', size, look.cls, o.lift ? 'lift' : '', o.cls].filter(Boolean).join(' ');
-  return `<button type="button" class="${cls}" style="--rim:${look.rim};--i:${o.i || 0}" data-act="${o.act}"${data} aria-label="${esc(o.label || look.name)}${o.price != null ? `, $${o.price}` : ''}">${sprImg(look.spr, look.pal, px)}${tag}${badge}</button>`;
+  return `<button type="button" class="${cls}" style="--rim:${look.rim};--i:${o.i || 0}" data-act="${o.act}"${data} aria-label="${esc(o.label || look.name)}${o.price != null ? (o.price === 0 ? ', free' : `, $${o.price}`) : ''}">${sprImg(look.spr, look.pal, px)}${tag}${badge}</button>`;
 }
 const tokenHtml = (c, size = 'md', pal = 'boss') => `<span class="tok ${size}" aria-hidden="true">${sprImg(c.spr, pal, size === 'sm' ? 22 : 34)}</span>`;
 const isPick = (zone, i) => !!UI.pick && UI.pick.zone === zone && UI.pick.i === i;
+const TRICK_DECK = { spr: 'clubs', pal: 'trick', rim: '#2CD4E0', name: 'Finger tricks', cls: 'trk deck' };
 function trayHtml() {
   const cs = charmSlots(RUN), ts = toolSlots(RUN);
   const shop = RUN.phase === 'shop';
@@ -57,7 +64,28 @@ function trayHtml() {
   h += '<span class="sep" aria-hidden="true"></span>';
   h += RUN.tools.map((inst, i) => cardHtml(cardLook('tool', inst.id), { size: 'sm', act: 'tool', data: { uid: inst.uid }, i: RUN.charms.length + i, cls: UI.tool === inst.uid ? 'armed' : '', lift: shop && !!UI.pick && UI.pick.zone === 'tool' && UI.pick.uid === inst.uid })).join('');
   for (let k = RUN.tools.length; k < ts; k++) h += '<span class="slot sm tool" aria-hidden="true"></span>';
-  return `<div class="tray" id="tray" role="group" aria-label="Your charms, ${RUN.charms.length} of ${cs}, and tools, ${RUN.tools.length} of ${ts}">${h}</div>`;
+  // Finger tricks share one card: tap it to see them all.
+  const nt = RUN.tricks.length;
+  let cards = cs + ts, seps = 1;
+  if (nt) {
+    h += '<span class="sep" aria-hidden="true"></span>';
+    h += cardHtml(TRICK_DECK, { size: 'sm', act: 'tricks', badge: `${nt}/${trickSlots(RUN)}`, i: cs + ts, cls: UI.trick ? 'armed' : '', label: `Your finger tricks, ${nt} of ${trickSlots(RUN)}` });
+    cards++; seps++;
+  }
+  // Small cards shrink to fit the width of the screen (to 40px at the least) rather than hide off the edge. A crowded
+  // tray reaches out over the screen's side margins too.
+  const crowd = cards + seps > 8;
+  const gap = crowd ? 3 : 6;
+  const fit = `calc((min(100vw, 560px) - ${crowd ? 10 : 26}px - ${seps * (crowd ? 2 : 6) + (cards + seps - 1) * gap}px) / ${cards})`;
+  return `<div class="tray${crowd ? ' crowd' : ''}" id="tray" role="group" style="--sm-fit:${fit}" aria-label="Your charms, ${RUN.charms.length} of ${cs}, tools, ${RUN.tools.length} of ${ts}${nt ? `, and finger tricks, ${nt}` : ''}">${h}</div>`;
+}
+// Redraw the tray in place, without dealing its cards in again.
+function swapTray() {
+  const t = $('#tray');
+  if (!t || !RUN) return;
+  t.outerHTML = trayHtml();
+  const n = $('#tray');
+  if (n) n.classList.add('nodeal');
 }
 const topBar = (title, sub) => `<header class="top"><button type="button" class="icon-btn" data-act="menu" aria-label="Menu">${icon('menu')}</button><div class="where"><h1 class="big">${esc(title)}</h1>${sub ? `<small>${esc(sub)}</small>` : ''}</div>${RUN && UI.screen === 'run' ? money(RUN.coins) : ''}</header>`;
 
@@ -189,25 +217,39 @@ function scrNew() {
 }
 
 /* ---------- a stage: its rounds, and the whole solve ---------- */
+const byeTok = (b, size = 'sm') => `<span class="tok ${size} bye-tok" aria-hidden="true">${sprImg(b.spr, b.spr.startsWith('stk:') ? 1 : 'gold', size === 'sm' ? 22 : 34)}</span>`;
 function scrIntro() {
   const rounds = [0, 1, 2].map(i => {
     const info = roundInfo(RUN, i);
     const done = i < RUN.stage, now = i === RUN.stage;
     const boss = i === 2 ? CRITIC[RUN.critic] : null;
     const rule = boss ? (info.disabled ? 'Thick Skin: this boss’s rule doesn’t apply.' : boss.text) : '';
+    const bye = !done && info.bye ? BYE[info.bye] : null;
+    const skipped = done && (RUN.skipped || []).includes(`${RUN.ex}:${i}`);
     return `<div class="panel round${now ? ' now' : ''}${done ? ' done' : ''}${boss ? ' boss' : ''}" style="--p:${i + 1}">
       <div class="row"><div class="grow">
         <h2 class="big">${esc(boss ? boss.name : STAGES[i].name)}</h2>
         ${done ? '' : boss ? `<p>${esc(rule)}</p><p class="muted small">Score at least ${fmt(info.target)} · Reward $${info.reward}</p>` : `<p>Score at least <b class="num">${fmt(info.target)}</b> <span class="muted">· Reward $${info.reward}</span></p>`}
-      </div>${boss ? tokenHtml(boss, 'md') : done ? `<span class="done-mark">Cleared${icon('check')}</span>` : ''}</div>
-      ${now ? `<button type="button" class="btn ${boss ? 'b-red' : 'b-orange'} wide" data-act="start">${boss ? 'Play the boss' : `Play ${esc(STAGES[i].name)}`}</button>` : ''}
+      </div>${boss ? tokenHtml(boss, 'md') : done ? `<span class="done-mark">${skipped ? 'Skipped' : 'Cleared'}${icon('check')}</span>` : ''}</div>
+      ${now ? `<div class="go-row"><button type="button" class="btn ${boss ? 'b-red' : 'b-orange'} wide" data-act="start">${boss ? 'Play the boss' : `Play ${esc(STAGES[i].name)}`}</button>${bye ? `<button type="button" class="btn b-grey skip" data-act="bye" aria-label="Skip this round for ${esc(bye.name)}">${sprImg(bye.spr, bye.spr.startsWith('stk:') ? 1 : 'gold', 22)}<span>Skip</span></button>` : ''}</div>` : ''}
+      ${bye ? `<p class="bye-line${now ? '' : ' later'}"><b>Skip for ${esc(bye.name)}.</b> <span>${esc(bye.text)}</span></p>` : ''}
     </div>`;
   }).join('');
   return `${topBar(exLabel(RUN.ex), roundLabel(RUN.stage))}
     ${trayHtml()}
+    ${eventHtml()}
     <div class="rounds">${rounds}</div>
     ${ladderHtml()}
     ${runPanel()}`;
+}
+function eventHtml() {
+  const ev = RUN.event && RUN.stage === 0 ? EVENT[RUN.event.id] : null;
+  if (!ev) return '';
+  const can = eventOk(RUN, ev.id), poor = RUN.coins < ev.cost;
+  return `<section class="panel event" style="--p:0" aria-label="${esc(ev.name)}">
+    <div class="row">${byeTok(ev, 'md')}<div class="grow"><div class="label">Before you start</div><h2 class="big">${esc(ev.name)}</h2><p>${esc(ev.text)}</p></div></div>
+    <div class="btn-row"><button type="button" class="btn b-grey" data-act="evno">No thanks</button><button type="button" class="btn b-green" data-act="evyes"${!can || poor ? ' aria-disabled="true"' : ''}>${ev.cost ? `Pay $${ev.cost}` : 'Take it'}</button></div>
+  </section>`;
 }
 function ladderHtml() {
   if (RUN.ex > EXHIBITIONS) return `<div class="panel ladder" style="--p:4"><div class="label">${esc(exName(RUN.ex))}</div><p class="muted small">Endless: the targets keep growing. How far can you go?</p></div>`;
@@ -265,9 +307,12 @@ function scrGame() {
 const HOST = {
   state() {
     if (UI.frozen) return UI.frozen;
+    return HOST.live();
+  },
+  live() {
     if (!RUN || !RUN.round) return null;
     const crit = activeCritic(RUN);
-    return { cube: RUN.round.cube, orient: RUN.round.orient, coll: RUN.coll, hl: UI.hl, sel: UI.tool ? UI.sel : null, snob: crit === 'coloursnob' ? RUN.round.snob : null, mystic: crit === 'mystic' };
+    return { cube: RUN.round.cube, orient: RUN.round.orient, coll: RUN.coll, hl: UI.hl, sel: UI.tool ? UI.sel : null, snob: crit === 'coloursnob' ? RUN.round.snob : null, mystic: crit === 'mystic', pop: RUN.round.pop };
   },
   // Can a finger move the cube right now? (Taps still work, for tools and reading stickers.)
   dragOk() { return !UI.busy && !!RUN && RUN.phase === 'round' && !UI.tool; },
@@ -277,9 +322,10 @@ const HOST = {
     if (UI.busy || !RUN || RUN.phase !== 'round') return null;
     if (UI.tool) { toast('Use or cancel the tool first.'); return null; }
     const res = twist(RUN, axis, layer, dir);
-    if (!res.ok) { toast(esc(res.why)); sfx('nope'); return res; }
+    if (!res.ok) { if (!UI.popNew) { toast(esc(res.why)); sfx('nope'); } return res; }
     sfx('twist');
     afterChange();
+    if (res.popped) { popped(); return res; }
     if (META.tips.includes('front')) coachLater('play', '#g-play', 'Play it', 'Score the front face. Reach the target before your plays run out.');
     else if (META.tips.includes('swipe')) coachLater('front', '#g-tally', 'The front face is your hand', 'Its best pattern shows here, as points × mult. Bigger patterns score more.');
     return res;
@@ -315,19 +361,22 @@ const HOST = {
   },
 };
 function mountGame() {
-  UI.tool = null; UI.sel = [];
+  UI.tool = null; UI.sel = []; UI.trick = null;
   UI.view = new CubeView($('#cube'), HOST, { idle: true });
   updateHud();
   updatePreview();
   drawMini();
   $('#game').addEventListener('pointerdown', () => { if (UI.busy) UI.skip = true; }, true);
+  if (RUN.round.pop) { popBar(); return; }
   if (!META.tips.includes('swipe')) setTimeout(() => coach('swipe', '.goal', 'Twist the cube', 'Drag a row or column to twist it: it follows your finger. Drag beside the cube, or use the arrows, to turn the whole cube. That’s free.'), 350);
   else if (RUN.tools.length) coachLater('tools', '#tray', 'Tools', 'Tap a tool, then pick stickers on the front face to use it.');
+  else if (RUN.tricks.length) coachLater('tricks', '#tray', 'Finger tricks', 'Tap the trick card to do a whole finger trick for just one twist.');
 }
 function afterChange() {
   updateHud();
   updatePreview();
   drawMini();
+  if (UI.trick) trickBar();
   saveSoon();
 }
 function updateHud() {
@@ -347,8 +396,8 @@ function updateHud() {
   $('#g-bag').innerHTML = `<span>Bag</span><b class="num">${rd.bag.length}</b>`;
   $('#g-bag').setAttribute('aria-label', `${rd.bag.length} stickers left in your bag. Show them`);
   $$('.top .money .mv').forEach(el => { el.textContent = RUN.coins; });
-  $('#g-undo').disabled = UI.busy || !rd.undo.length;
-  $('#g-play').disabled = UI.busy || RUN.phase !== 'round';
+  $('#g-undo').disabled = UI.busy || !rd.undo.length || !!rd.pop;
+  $('#g-play').disabled = UI.busy || RUN.phase !== 'round' || !!rd.pop;
 }
 function drawMini() {
   const c = $('#net');
@@ -362,9 +411,12 @@ function setTally(points, mult, name, sub, zero) {
   $('#g-pname').textContent = name;
   $('#g-psub').textContent = sub;
   $('#g-tally').classList.toggle('zero', !!zero);
+  $('#g-tally').classList.remove('pretty');
 }
+const prettyWords = ids => ids.map(id => `${PRETTY_BY[id].name} ×${fmtMult(PRETTY_BY[id].x * (flagsOf(RUN).has('patternbook') ? 2 : 1))}`).join(', ');
 function updatePreview() {
   if (!$('#g-pts') || !RUN.round) return;
+  if (RUN.round.pop) { UI.hl = new Set(); if (UI.view) UI.view.draw(); setTally(0, 0, 'Pop!', 'Put the cubie back to play'); return; }
   const ev = previewFace(RUN);
   UI.hl = new Set(ev && ev.passes.length ? ev.cells : []);
   if (UI.view) UI.view.draw();
@@ -373,21 +425,25 @@ function updatePreview() {
   const many = ev.passes.length > 1;
   const zero = ev.passes.every(p => p.zero);
   const name = many ? `Multi-Solve: ${ev.passes.length} patterns` : PAT[last.pid].name + (last.diagonal ? ' (diagonal)' : '');
-  const sub = zero ? `Scores nothing: ${last.zero}` : many ? `${ev.passes.map(p => PAT[p.pid].name).join(' + ')} · +${fmt(ev.total)}` : `Level ${lvl(last.pid)} · +${fmt(ev.total)}${ev.lucky ? ' · lucky chances' : ''}`;
+  const pretty = ev.pretty && ev.pretty.length ? ` · ${prettyWords(ev.pretty)}` : '';
+  const sub = zero ? `Scores nothing: ${last.zero}` : many ? `${ev.passes.map(p => PAT[p.pid].name).join(' + ')} · +${fmt(ev.total)}${pretty}` : `Level ${lvl(last.pid)} · +${fmt(ev.total)}${pretty}${ev.lucky ? ' · lucky chances' : ''}`;
   setTally(last.points, last.mult, name, sub, zero);
+  $('#g-tally').classList.toggle('pretty', !!pretty && !zero);
   const c = $('#cube');
-  if (c) c.setAttribute('aria-label', `The cube. Front face, row by row: ${frontWords()}. Best pattern: ${name}, ${fmt(ev.total)}.`);
-  say(`${name}, ${fmt(ev.total)}`);
+  if (c) c.setAttribute('aria-label', `The cube. Front face, row by row: ${frontWords()}. Best pattern: ${name}, ${fmt(ev.total)}${pretty}.`);
+  say(`${name}, ${fmt(ev.total)}${pretty}`);
 }
 function frontWords() {
-  return faceStickers(RUN).map(s => (!s ? 'empty' : s.k === 'stone' ? 'stone' : s.k === 'wild' ? 'wild' : `${s.k === 'plain' ? '' : s.k + ' '}${COLOURS[s.c].name.toLowerCase()}`)).reduce((a, w, i) => a + (i % 3 ? ', ' : i ? '; ' : '') + w, '');
+  return faceStickers(RUN).map(s => (!s ? 'empty' : stickerName(s).replace(/ sticker$/, '').toLowerCase())).reduce((a, w, i) => a + (i % 3 ? ', ' : i ? '; ' : '') + w, '');
 }
 
 /* ---------- playing the front face ---------- */
 const wait = ms => (UI.skip ? Promise.resolve() : sleep(ms));
 async function doPlay() {
   if (UI.busy || !RUN || RUN.phase !== 'round') return;
+  if (RUN.round.pop) { toast('Put the popped cubie back first.'); sfx('nope'); return; }
   if (UI.tool) cancelTool();
+  if (UI.trick) closeTricks();
   const rd = RUN.round;
   const frontSlots = viewFace(rd.orient, 'F');
   const snap = {};
@@ -406,6 +462,11 @@ async function doPlay() {
   saveAll();
   fxSquash($('#cube'));
   sfx('snap');
+  try { await scoreAndPeel(res, rd, oldFront); }
+  finally { UI.frozen = null; UI.busy = false; }
+}
+// The rest of a play, once it has counted: the scoring animation, peeling, and winning or losing.
+async function scoreAndPeel(res, rd, oldFront) {
   await animateScoring(res);
   // You can leave the game from the menu while it scores: the play has already counted, so just stop here.
   const gone = () => { if ($('#game') && RUN && RUN.round === rd) return false; UI.frozen = null; UI.busy = false; return true; };
@@ -426,6 +487,7 @@ async function doPlay() {
   if (UI.view) UI.view.draw();
   const notes = res.msgs.slice();
   if (res.shattered) notes.push(`${plural(res.shattered, 'glass sticker')} shattered.`);
+  if (res.stayed.length) notes.push(`${plural(res.stayed.length, 'matte sticker')} stayed put.`);
   for (const c of res.gone) notes.push(`${CHARM[c.id].name} ${c.id === 'gelato' ? 'melted' : 'is used up'}.`);
   if (res.money) notes.push(`+$${res.money}`);
   if (notes.length) toast(esc(notes.join(' ')), 3600);
@@ -441,7 +503,7 @@ async function doPlay() {
     await fxBanner('DNF', 'Did not finish', 'bad', 1400, true);
     UI.busy = false;
     if (UI.screen === 'run' && RUN) render();
-  } else { UI.busy = false; $('#tray').outerHTML = trayHtml(); afterChange(); }
+  } else { UI.busy = false; swapTray(); afterChange(); }
 }
 async function animateScoring(res) {
   const n = res.passes.reduce((t, p) => t + p.steps.length, 0);
@@ -457,8 +519,18 @@ async function animateScoring(res) {
     fxPulse($('#g-tally'));
     await wait(per * 2);
     for (const s of pass.steps) {
+      if (!here()) return;
       setTally(s.points, s.mult, name, sub);
       fxPulse(s.k === 'p' ? $('#g-pts') : s.k === '$' ? $('.top .money') : $('#g-mul'), s.k === 'x');
+      if (s.src && s.src.t === 'pretty') {
+        // A pretty pattern on the whole cube: a jackpot.
+        sfx('jackpot');
+        const tl = $('#g-tally');
+        if (!UI.skip) { fxShake($('.goal'), 1); fxBanner(PRETTY_BY[s.src.id].name, `Pretty pattern · ×${fmtMult(s.v)}`, 'good', SET.fast ? 700 : 1100); }
+        if (tl && !UI.skip) { const t = tl.getBoundingClientRect(); fxFloat(t.left + t.width / 2, t.top, `×${fmtMult(s.v)}`, 'x'); }
+        await wait(SET.fast ? 500 : 900);
+        continue;
+      }
       pop(s);
       sfx(s.k, k++);
       await wait(per);
@@ -492,12 +564,14 @@ function pop(s) {
 
 /* ---------- tools ---------- */
 function armTool(uid) {
+  if (RUN.round && RUN.round.pop) { toast('Put the popped cubie back first.'); sfx('nope'); return; }
+  UI.trick = null;
   UI.tool = uid;
   UI.sel = [];
   const g = $('#game');
   if (g) g.classList.add('picking');
   pickBar();
-  $('#tray').outerHTML = trayHtml();
+  swapTray();
   if (UI.view) UI.view.draw();
 }
 function cancelTool() {
@@ -506,9 +580,12 @@ function cancelTool() {
   if (pb) pb.innerHTML = '';
   const g = $('#game');
   if (g) g.classList.remove('picking');
-  if ($('#tray') && RUN) $('#tray').outerHTML = trayHtml();
+  if (RUN) swapTray();
   if (UI.view) UI.view.draw();
+  barBack();
 }
+// A popped cubie's bar comes back whenever another bar goes away.
+const barBack = () => { if (RUN && RUN.round && RUN.round.pop && $('#game') && !UI.busy) popBar(); };
 function pickBar() {
   const pb = $('#g-pick');
   const inst = RUN.tools.find(t => t.uid === UI.tool);
@@ -528,11 +605,130 @@ function useNow(uid, cells) {
   if ($('#g-pick')) $('#g-pick').innerHTML = '';
   if ($('#game')) $('#game').classList.remove('picking');
   if (RUN.phase === 'round' && $('#game')) {
-    $('#tray').outerHTML = trayHtml();
+    swapTray();
     afterChange();
     for (const c of cells) { const pt = UI.view && UI.view.cellPoint(c); if (pt) fxBurst(pt[0], pt[1], ['#FFC93D', '#FFFFFF', '#FF9A1F'], 8, 50); }
+    barBack();
   } else { UI.pick = null; render(); }
   return true;
+}
+
+/* ---------- finger tricks ---------- */
+// The trick bar takes the place of Undo, Play and Map. You can still twist and turn while it's open, and it shows what
+// the front face would play after each trick.
+function openTricks(uid) {
+  if (UI.busy || !RUN || !RUN.round) return;
+  if (RUN.round.pop) { toast('Put the popped cubie back first.'); sfx('nope'); return; }
+  if (UI.tool) cancelTool();
+  UI.trick = { sel: uid != null ? uid : RUN.tricks.length === 1 ? RUN.tricks[0].uid : null };
+  const g = $('#game');
+  if (g) g.classList.add('picking');
+  swapTray();
+  trickBar();
+  sfx('lift');
+}
+function closeTricks() {
+  UI.trick = null;
+  const pb = $('#g-pick');
+  if (pb) pb.innerHTML = '';
+  const g = $('#game');
+  if (g) g.classList.remove('picking');
+  if (RUN) swapTray();
+  fitSoon(true);
+  barBack();
+}
+const evWords = ev => (!ev || !ev.passes.length ? 'nothing' : `${ev.passes.length > 1 ? 'Multi-Solve' : PAT[ev.passes[ev.passes.length - 1].pid].name} +${fmt(ev.total)}`);
+function trickBar() {
+  const pb = $('#g-pick');
+  if (!pb || !UI.trick || !RUN.round) return;
+  const sel = UI.trick.sel;
+  const list = RUN.tricks.map(t => {
+    const d = TRICK[t.id];
+    return `<button type="button" class="tb-item${t.uid === sel ? ' on' : ''}" data-act="tricksel" data-uid="${t.uid}" aria-pressed="${t.uid === sel}">${sprImg(d.spr, 'trick', 26)}<span><b>${esc(d.name)}</b><small>${esc(d.moves)}</small></span></button>`;
+  }).join('');
+  let prev = 'Pick a trick: it does all its moves for one twist.', can = false;
+  if (sel != null) {
+    const why = trickBlocked(RUN, sel);
+    if (why) prev = why;
+    else { can = true; prev = `After it: ${evWords(trickPreview(RUN, sel))} · now ${evWords(previewFace(RUN))}${trickFree(RUN) ? ' · free' : ''}`; }
+  }
+  pb.innerHTML = `<div class="trick-bar panel"><div class="tb-list" role="group" aria-label="Your finger tricks">${list}</div>
+    <div class="tb-row"><p class="tb-prev" aria-live="polite">${esc(prev)}</p><button type="button" class="btn b-grey sm" data-act="trickcancel">Close</button><button type="button" class="btn b-green sm" data-act="trickdo" ${can ? '' : 'disabled'}>Do it</button></div></div>`;
+  fitSoon(true);
+}
+// Do the trick: the rules move the stickers at once, then the screen plays the moves one by one.
+async function trickNow() {
+  const uid = UI.trick && UI.trick.sel;
+  if (uid == null || UI.busy || !RUN || RUN.phase !== 'round') return;
+  const rd = RUN.round;
+  const orient = rd.orient.slice();
+  const res = doTrick(RUN, uid);
+  if (!res.ok) { toast(esc(res.why)); sfx('nope'); return; }
+  UI.busy = true; UI.skip = false;
+  closeTricks();
+  if (!META.tips.includes('tricks')) META.tips.push('tricks');
+  sfx('trick');
+  updateHud();
+  const st = $('#stage');
+  if (st && !UI.skip) { const b = st.getBoundingClientRect(); fxFloat(b.left + b.width / 2, b.top + 18, TRICK[res.id].name, 'p'); }
+  let cube = res.before;
+  try {
+    for (const m of res.moves) {
+      if (!$('#game') || !RUN || RUN.round !== rd) break;
+      cube = applyTrick(cube, orient, [m]);
+      UI.frozen = Object.assign({}, HOST.live(), { cube, pop: null, hl: new Set() });
+      const dur = UI.skip ? 0 : (SET.fast ? 90 : 150) * (m.twice ? 1.6 : 1);
+      if (UI.view && dur) { UI.view.animate('twist', m.axis, m.layer, 0, -m.dir * QUARTER * (m.twice ? 2 : 1), { dur, springy: false }); sfx('twist'); }
+      await wait(dur);
+    }
+  } finally { UI.frozen = null; UI.busy = false; }
+  if (!$('#game') || !RUN || RUN.round !== rd) return;
+  if (UI.view) UI.view.anim = null;
+  afterChange();
+  if (res.popped) popped();
+}
+
+/* ---------- a cubie popping out ---------- */
+function popped() {
+  UI.popNew = true;
+  setTimeout(() => { UI.popNew = false; }, 450);
+  if (UI.trick) closeTricks();
+  sfx('pop');
+  const c = $('#cube');
+  if (c) { const b = c.getBoundingClientRect(); fxBurst(b.left + b.width / 2, b.top + b.height / 2, ['#FFFFFF', '#FFD400', '#FF6A13'], 14, 90); }
+  fxShake($('#stage'), 0.6);
+  popBar();
+  updateHud();
+  updatePreview();
+  if (flagsOf(RUN).has('popper')) toast(`${esc(CHARM.popper.name)}: +$2`);
+  coachLater('pop', '#g-pick', 'Pop!', 'Cubes do that. Turn the cubie in your fingers to move its stickers round, then put it back. You get a twist back too.');
+}
+function popBar() {
+  const pb = $('#g-pick');
+  const p = RUN.round && RUN.round.pop;
+  if (!pb || !p) return;
+  const g = $('#game');
+  if (g) g.classList.add('picking');
+  pb.innerHTML = `<div class="pick-bar panel pop-bar"><div class="pb-top">${sprImg('boom', 'gold', 30)}<p><b>Pop!</b> ${p.slots.length === 3 ? 'A corner' : 'An edge'} popped out. Turn it if you like, then put it back: +1 twist.</p></div>
+    <div class="pb-btns"><button type="button" class="btn b-grey sm" data-act="popturn">Turn it</button><button type="button" class="btn b-green sm" data-act="popplace">Put it back</button></div></div>`;
+  fitSoon(true);
+}
+function popTurnNow() {
+  if (UI.busy || !RUN || !popTurn(RUN)) return;
+  sfx('tap');
+  if (UI.view) UI.view.popSpin(RUN.round.pop.slots.length);
+  saveSoon();
+}
+function popPlaceNow() {
+  if (UI.busy || !RUN || !popPlace(RUN)) return;
+  sfx('snap');
+  const pb = $('#g-pick');
+  if (pb) pb.innerHTML = '';
+  const g = $('#game');
+  if (g) g.classList.remove('picking');
+  afterChange();
+  fitSoon(true);
+  toast('Back in: +1 twist.');
 }
 
 /* ---------- cashing out ---------- */
@@ -572,7 +768,7 @@ function scrShop() {
       <div class="shop-row"><div class="shop-btns">
         <button type="button" class="btn b-red" data-act="leave">Next<br>${RUN.stage < 2 ? 'round' : 'stage'}</button>
         <button type="button" class="btn b-green" data-act="reroll" ${RUN.coins < cost ? 'aria-disabled="true"' : ''}>Reroll<br>${cost ? '$' + cost : 'free'}</button>
-      </div><div class="items${S.items.length > 2 ? ' many' : ''}">${items}</div></div>
+      </div><div class="items${S.items.length > 2 ? ' many' : ''}${S.items.length > 3 ? ' many4' : ''}">${items}</div></div>
       <div class="panel in detail" id="detail" aria-live="polite">${detailHtml()}</div>
     </section>
     <section class="panel in low" aria-label="Upgrade and packs" style="--p:2">
@@ -591,10 +787,11 @@ function detailHtml() {
     const it = RUN.shop.items[p.i];
     if (!it || it.sold) return hint;
     look = cardLook(it.type, it.id);
-    const full = (it.type === 'charm' && RUN.charms.length >= charmSlots(RUN)) || (it.type === 'tool' && RUN.tools.length >= toolSlots(RUN));
-    if (full) note = `Your ${it.type} slots are full. Sell one first.`;
+    const full = !roomFor(RUN, it.type);
+    if (full) note = it.type === 'trick' ? 'Your finger trick slots are full. Tap the trick card to sell one.' : `Your ${it.type} slots are full. Sell one first.`;
     else if (RUN.coins < it.price) note = `You need $${it.price}.`;
-    btns = `<button type="button" class="btn b-green" data-act="buy"${full || RUN.coins < it.price ? ' aria-disabled="true"' : ''}>Buy<small>$${it.price}</small></button>`;
+    else if (it.gift) note = 'Free, for skipping a round.';
+    btns = `<button type="button" class="btn b-green" data-act="buy"${full || RUN.coins < it.price ? ' aria-disabled="true"' : ''}>${it.price ? `Buy<small>$${it.price}</small>` : 'Take<small>Free</small>'}</button>`;
   } else if (p.zone === 'upgrade') {
     if (!RUN.upgradeOffer) return hint;
     look = cardLook('upgrade', RUN.upgradeOffer);
@@ -604,8 +801,11 @@ function detailHtml() {
     const pk = RUN.shop.packs[p.i];
     if (!pk || pk.sold) return hint;
     look = cardLook('pack', pk.id);
-    if (RUN.coins < pk.price) note = `You need $${pk.price}.`;
-    btns = `<button type="button" class="btn b-green" data-act="buy"${RUN.coins < pk.price ? ' aria-disabled="true"' : ''}>Open<small>$${pk.price}</small></button>`;
+    const need = PACK_NEEDS[pk.id], full = !!need && !roomFor(RUN, need);
+    if (full) note = need === 'trick' ? 'Your finger trick slots are full. Tap the trick card to sell one.' : `Your ${need} slots are full. ${need === 'tool' ? 'Use or sell' : 'Sell'} one first.`;
+    else if (RUN.coins < pk.price) note = `You need $${pk.price}.`;
+    else if (pk.gift) note = 'Free, for skipping a round.';
+    btns = `<button type="button" class="btn b-green" data-act="buy"${full || RUN.coins < pk.price ? ' aria-disabled="true"' : ''}>Open<small>${pk.price ? '$' + pk.price : 'Free'}</small></button>`;
   } else if (p.zone === 'charm') {
     const i = RUN.charms.findIndex(c => c.uid === p.uid);
     if (i < 0) return hint;
@@ -666,6 +866,7 @@ function shopBuy() {
     render();
     if (r.it.type === 'charm') flyTo(html, from, `#tray .card[data-uid="${RUN.charms[RUN.charms.length - 1].uid}"]`);
     else if (r.it.type === 'tool') flyTo(html, from, `#tray .card[data-uid="${RUN.tools[RUN.tools.length - 1].uid}"]`);
+    else if (r.it.type === 'trick') { flyTo(html, from, '#tray .card.deck'); coachLater('trickdeck', '#tray .card.deck', 'Finger tricks', 'Your tricks live here. In a round, tap this card to do one: all its moves for just one twist.'); }
     else { const pid = STUDY[r.it.id].pid; toast(esc(`${STUDY[r.it.id].name}: ${PAT[pid].name} is now level ${lvl(pid)}.`)); if (from) fxBurst(from.left + from.width / 2, from.top + from.height / 2, ['#2EB35A', '#FFD400', '#FFFFFF']); }
   } else if (p.zone === 'upgrade') {
     const r = buyUpgrade(RUN);
@@ -753,6 +954,7 @@ function packTake() {
   render();
   if (r.o.type === 'charm') flyTo(html, from, `#tray .card[data-uid="${RUN.charms[RUN.charms.length - 1].uid}"]`);
   else if (r.o.type === 'tool') flyTo(html, from, `#tray .card[data-uid="${RUN.tools[RUN.tools.length - 1].uid}"]`);
+  else if (r.o.type === 'trick') flyTo(html, from, '#tray .card.deck');
   else if (r.o.type === 'study') { const pid = STUDY[r.o.id].pid; toast(esc(`${STUDY[r.o.id].name}: ${PAT[pid].name} is now level ${lvl(pid)}.`)); }
   else toast('Added to your collection.');
 }
@@ -786,7 +988,7 @@ const unlockNote = () => ((RUN.fresh || []).length ? `<div class="panel unlock" 
 
 /* ---------- the collection book ---------- */
 function scrBook() {
-  const tabs = [['charms', 'Charms'], ['patterns', 'Patterns'], ['stickers', 'Stickers'], ['critics', 'Bosses'], ['stats', 'Stats']];
+  const tabs = [['charms', 'Charms'], ['patterns', 'Patterns'], ['stickers', 'Stickers'], ['tricks', 'Tricks'], ['critics', 'Bosses'], ['stats', 'Stats']];
   const t = UI.bookTab;
   let body = '';
   if (t === 'charms') {
@@ -794,11 +996,23 @@ function scrBook() {
     body = `<p class="muted small">${seenN} of ${CHARMS.length} found. Charms join the book when you see them in a shop or pack.</p>
       <div class="book-grid">${CHARMS.map((c, i) => (META.seen.includes(c.id) ? cardHtml(cardLook('charm', c.id), { size: 'md', act: 'bookcharm', data: { id: c.id }, i: i % 10 }) : `<span class="card md unseen" style="--i:${i % 10}" role="img" aria-label="Not found yet">?</span>`)).join('')}</div>`;
   } else if (t === 'patterns') {
-    body = `<div class="list">${PATTERNS.map(p => `<div class="panel row-item">${mini(p.id)}<div class="ri-main"><b class="big">${esc(p.name)}</b><small>${esc(p.text)}</small></div><div class="ri-side num">${p.pts} × ${p.mult}<small>played ${META.patterns[p.id] || 0}</small></div></div>`).join('')}</div>`;
+    body = `<div class="list">${PATTERNS.map(p => `<div class="panel row-item">${mini(p.id)}<div class="ri-main"><b class="big">${esc(p.name)}</b><small>${esc(p.text)}</small></div><div class="ri-side num">${p.pts} × ${p.mult}<small>played ${META.patterns[p.id] || 0}</small></div></div>`).join('')}</div>
+      <div class="label">Pretty patterns · the whole cube</div>
+      <div class="list">${PRETTY.map(p => { const got = META.seen.includes('p:' + p.id); return `<div class="panel row-item">${prettyMini(p.id)}<div class="ri-main"><b class="big">${esc(p.name)}</b><small>${esc(p.text)}</small></div><div class="ri-side num">×${p.x}<small>${got ? 'found' : 'not yet'}</small></div></div>`; }).join('')}</div>`;
   } else if (t === 'stickers') {
     const symName = { leaf: 'a leaf', sun: 'a sun', heart: 'a heart', cloud: 'a cloud', wave: 'waves', citrus: 'a slice of orange' };
-    body = `<div class="list">${['plain', ...SPECIAL_KINDS].map((k, i) => `<div class="panel row-item">${stickerSVG({ c: i % 6, k }, 40)}<div class="ri-main"><b class="big">${esc(KINDS[k].name)}</b><small>${esc(KINDS[k].text)}</small></div></div>`).join('')}
-      ${COLOURS.map((c, i) => `<div class="panel row-item">${stickerSVG({ c: i, k: 'plain' }, 40)}<div class="ri-main"><b class="big">${esc(c.name)}</b><small>Symbol, if you switch symbols on: ${esc(symName[c.sym] || c.sym)}</small></div></div>`).join('')}</div>`;
+    body = `<div class="list">${['plain', ...SPECIAL_KINDS].map((k, i) => `<div class="panel row-item">${stickerSVG({ c: i % 6, k }, 40)}<div class="ri-main"><b class="big">${esc(KINDS[k].name)}</b><small>${esc(KINDS[k].text)}</small></div></div>`).join('')}</div>
+      <div class="label">Finishes · on top of any sticker</div>
+      <div class="list">${FINISH_IDS.map(f => `<div class="panel row-item">${stickerSVG({ c: FIN_COLOUR[f], k: 'plain', f }, 40)}<div class="ri-main"><b class="big">${esc(FINISHES[f].name)}</b><small>${esc(FINISHES[f].text)}</small></div></div>`).join('')}</div>
+      <div class="label">Colours</div>
+      <div class="list">${COLOURS.map((c, i) => `<div class="panel row-item">${stickerSVG({ c: i, k: 'plain' }, 40)}<div class="ri-main"><b class="big">${esc(c.name)}</b><small>Symbol, if you switch symbols on: ${esc(symName[c.sym] || c.sym)}</small></div></div>`).join('')}</div>`;
+  } else if (t === 'tricks') {
+    const seenN = TRICKS.filter(k => META.seen.includes('t:' + k.id)).length;
+    body = `<p class="muted small">${seenN} of ${TRICKS.length} found. Each does all its moves for one twist.</p>
+      <div class="list">${TRICKS.map(k => (META.seen.includes('t:' + k.id) ? `<div class="panel row-item">${sprImg(k.spr, 'trick', 36)}<div class="ri-main"><b class="big">${esc(k.name)}</b><small class="moves">${esc(k.moves)}</small><small>${esc(k.about)}</small></div><div class="ri-side num">$${k.cost}<small>${esc(RARITY[k.rarity])}</small></div></div>`
+        : '<div class="panel row-item"><span class="tok md unknown" aria-hidden="true">?</span><div class="ri-main"><b class="big">Not found yet</b><small>Look in the shop and in Trick Packs.</small></div></div>')).join('')}</div>
+      <div class="label">Skip tokens</div>
+      <div class="list">${BYES.map(b => `<div class="panel row-item">${byeTok(b, 'md')}<div class="ri-main"><b class="big">${esc(b.name)}</b><small>${esc(b.text)}</small></div></div>`).join('')}</div>`;
   } else if (t === 'critics') {
     body = `<div class="list">${CRITICS.concat([FINAL_CRITIC]).map(c => {
       const met = META.critics.includes(c.id);
@@ -806,13 +1020,35 @@ function scrBook() {
     }).join('')}</div>`;
   } else {
     body = `<div class="panel stats"><div class="counts">${cnt('Runs', String(META.runs))}${cnt('Wins', String(META.wins))}${cnt('Best stage', String(META.bestEx))}</div>
-      <div class="counts">${cnt('Best play', fmt(META.bestPlay))}${cnt('Twists ever', fmt(META.twists))}${cnt('Charms found', String(META.seen.length))}</div>
+      <div class="counts">${cnt('Best play', fmt(META.bestPlay))}${cnt('Twists ever', fmt(META.twists))}${cnt('Charms found', String(CHARMS.filter(c => META.seen.includes(c.id)).length))}</div>
+      <div class="counts">${cnt('Tricks done', fmt(META.tricks || 0))}${cnt('Rounds skipped', fmt(META.byes || 0))}${cnt('Pops', fmt(META.pops || 0))}</div>
       ${META.bestPid ? `<p class="muted small center">Best play was a ${esc(PAT[META.bestPid].name)}</p>` : ''}</div>
       ${META.history.length ? `<div class="label">Recent runs</div><div class="list">${META.history.map(h => `<div class="panel row-item"><span class="hist${h.won ? ' won' : ''}" aria-hidden="true">${h.won ? 'WIN' : h.ex}</span><div class="ri-main"><b class="big">${esc(h.won ? 'Solved the cube' : `Reached stage ${h.ex}`)}</b><small>${esc(CUBE[h.cube] ? CUBE[h.cube].name : '')} · seed ${esc(h.seed)} · best play ${fmt(h.best)}</small></div></div>`).join('')}</div>` : ''}`;
   }
   return `<div class="page-head"><button type="button" class="icon-btn" data-act="home" aria-label="Back">${icon('left')}</button><h1 class="big">Collection</h1></div>
     <div class="tabs" role="tablist">${tabs.map(([id, l]) => `<button type="button" role="tab" aria-selected="${t === id}" data-act="booktab" data-id="${id}">${l}</button>`).join('')}</div>
     <div class="book-body">${body}</div>`;
+}
+// A little flat cube for a pretty pattern: its six faces, lit where the pattern is.
+function prettyMini(id) {
+  const lit = {
+    sixspot: () => [[4], [4], [4], [4], [4], [4]],
+    wire: () => [[], [3, 4, 5], [3, 4, 5], [3, 4, 5], [3, 4, 5], []],
+    plusminus: () => [[1, 3, 4, 5, 7], [], [1, 3, 4, 5, 7], [1, 3, 4, 5, 7], [], []],
+    superflip: () => [[0, 2, 4, 6, 8], [], [0, 2, 4, 6, 8], [0, 2, 4, 6, 8], [], []],
+    checkered: () => [[0, 2, 4, 6, 8], [], [0, 2, 4, 6, 8], [0, 2, 4, 6, 8], [], []],
+    solved: () => [0, 1, 2, 3, 4, 5].map(() => [0, 1, 2, 3, 4, 5, 6, 7, 8]),
+  }[id]();
+  const pos = [[1, 0], [0, 1], [1, 1], [2, 1], [3, 1], [1, 2]];
+  const cols = ['#F7F7F2', '#FF6A13', '#00A35C', '#C8102E', '#0A5FD6', '#FFD400'];
+  let cells = '';
+  pos.forEach(([fx, fy], f) => {
+    for (let i = 0; i < 9; i++) {
+      const on = lit[f].includes(i), two = id === 'checkered' && lit[f].length && !on;
+      cells += `<rect x="${fx * 12 + (i % 3) * 4}" y="${fy * 12 + Math.floor(i / 3) * 4}" width="3.4" height="3.4" fill="${on ? cols[f] : two ? '#2B7FFF' : '#2E3640'}"/>`;
+    }
+  });
+  return `<svg class="pmini" width="56" height="42" viewBox="-1 -1 50 38" aria-hidden="true"><rect x="-1" y="-1" width="50" height="38" rx="3" fill="#0B0D10"/>${cells}</svg>`;
 }
 
 /* ---------- sheets ---------- */
@@ -843,7 +1079,7 @@ function charmSheet(uid) {
 }
 function refreshTray() {
   if (UI.screen !== 'run') return;
-  if (RUN.phase === 'round' && $('#game')) { $('#tray').outerHTML = trayHtml(); afterChange(); return; }
+  if (RUN.phase === 'round' && $('#game')) { swapTray(); afterChange(); return; }
   render();
 }
 function toolSheet(uid) {
@@ -862,9 +1098,30 @@ function toolSheet(uid) {
   });
 }
 function stickerSheet(s, where, snobbed) {
-  const colour = snobbed ? `${COLOURS[RUN.round.snob[0]].name.toLowerCase()} or ${COLOURS[RUN.round.snob[1]].name.toLowerCase()}` : COLOURS[s.c].name.toLowerCase();
-  const name = s.k === 'stone' ? 'Stone sticker' : s.k === 'wild' ? 'Wild sticker' : `${s.k === 'plain' ? '' : KINDS[s.k].name + ' '}${colour} sticker`;
-  openSheet(`${sheetHead(stickerSVG(s, 48), name.charAt(0).toUpperCase() + name.slice(1), esc(where))}<p>${esc(KINDS[s.k].text)}</p>${snobbed ? `<p class="muted">${esc(CRITIC.coloursnob.name)}: these two colours look the same this round.</p>` : ''}`, { label: name });
+  const colour = snobbed ? `${COLOURS[RUN.round.snob[0]].name.toLowerCase()} or ${COLOURS[RUN.round.snob[1]].name.toLowerCase()}` : null;
+  const name = stickerName(s, colour);
+  openSheet(`${sheetHead(stickerSVG(s, 48), name, esc(where))}<p>${esc(stickerText(s))}</p>${snobbed ? `<p class="muted">${esc(CRITIC.coloursnob.name)}: these two colours look the same this round.</p>` : ''}`, { label: name });
+}
+function tricksSheet() {
+  const canSell = () => !UI.busy && ['shop', 'round', 'intro'].includes(RUN.phase) && !RUN.pack;
+  const html = () => `${sheetHead(sprImg('clubs', 'trick', 48), 'Finger tricks', `${RUN.tricks.length} of ${trickSlots(RUN)} · all its moves for one twist`)}
+    <div class="list">${RUN.tricks.map(t => {
+      const d = TRICK[t.id];
+      return `<div class="panel row-item">${sprImg(d.spr, 'trick', 36)}<div class="ri-main"><b class="big">${esc(d.name)}</b><small class="moves">${esc(d.moves)}</small><small>${esc(d.about)}</small></div><button type="button" class="btn b-orange sm" data-act="sell" data-uid="${t.uid}" ${canSell() ? '' : 'disabled'}>Sell $${TRICK_SELL}</button></div>`;
+    }).join('') || '<p class="muted">No finger tricks yet. Look for them in the shop and in Trick Packs.</p>'}</div>
+    <p class="muted small">${RUN.phase === 'round' ? 'Tap the trick card by your tools to do one.' : 'Do them during a round: tap the trick card by your tools.'} Moves are as you see the cube: R is the right face, U the top, F the front; a ’ turns it the other way, a 2 turns it twice.</p>`;
+  openSheet(html(), {
+    label: 'Finger tricks',
+    act: {
+      sell: (a, e, sh) => {
+        if (a.dataset.sure !== '1') { a.dataset.sure = '1'; a.textContent = `Sure? +$${TRICK_SELL}`; return; }
+        const r = sellTrick(RUN, +a.dataset.uid);
+        if (r.ok) { sfx('sell'); toast(`Sold for $${r.v}.`); }
+        if (RUN.tricks.length) sh.set(html()); else sh.close();
+        refreshTray();
+      },
+    },
+  });
 }
 function menuSheet() {
   const inRun = UI.screen === 'run' && RUN;
@@ -892,7 +1149,9 @@ function patternsSheet() {
   openSheet(`${sheetHead('', 'Patterns', 'Points × mult, at your level')}<div class="list">${PATTERNS.slice().reverse().map(p => {
     const L = lvl(p.id);
     return `<div class="panel row-item">${mini(p.id)}<div class="ri-main"><b class="big">${esc(p.name)}${L > 1 ? ` · level ${L}` : ''}</b><small>${esc(p.text)}</small></div><div class="ri-side num">${p.pts + (L - 1) * p.lp} × ${p.mult + (L - 1) * p.lm}</div></div>`;
-  }).join('')}</div><p class="muted small">Each sticker that scores adds 5 points. The best pattern on the front face is the one that plays.</p>`, { label: 'Patterns' });
+  }).join('')}</div><p class="muted small">Each sticker that scores adds 5 points. The best pattern on the front face is the one that plays.</p>
+    <div class="label">Pretty patterns · the whole cube, when you play</div>
+    <div class="list">${PRETTY.map(p => `<div class="panel row-item">${prettyMini(p.id)}<div class="ri-main"><b class="big">${esc(p.name)}</b><small>${esc(p.text)}</small></div><div class="ri-side num">×${p.x}</div></div>`).join('')}</div>`, { label: 'Patterns' });
 }
 function bagSheet(all) {
   const rd = RUN.round;
@@ -900,8 +1159,9 @@ function bagSheet(all) {
   const list = ids.map(id => RUN.coll[id]).filter(Boolean).sort((a, b) => a.c - b.c || a.k.localeCompare(b.k));
   const counts = COLOURS.map((c, i) => `${c.name} ${list.filter(s => s.c === i && s.k !== 'stone' && s.k !== 'wild').length}`).join(' · ');
   const special = SPECIAL_KINDS.map(k => [k, list.filter(s => s.k === k).length]).filter(x => x[1]).map(([k, n]) => `${KINDS[k].name} ${n}`).join(' · ');
+  const fins = FINISH_IDS.map(f => [f, list.filter(s => s.f === f).length]).filter(x => x[1]).map(([f, n]) => `${FINISHES[f].name} ${n}`).join(' · ');
   openSheet(`${sheetHead('', all ? 'Your collection' : 'Your bag', all ? `${list.length} stickers` : `${list.length} waiting to drop in when stickers peel off`)}
-    <p class="muted small">${esc(counts)}${special ? `<br>${esc(special)}` : ''}</p>
+    <p class="muted small">${esc(counts)}${special ? `<br>${esc(special)}` : ''}${fins ? `<br>${esc(fins)}` : ''}</p>
     <div class="bag">${list.map(s => stickerSVG(s, 34)).join('')}</div>`, { label: all ? 'Your collection' : 'Your bag' });
 }
 function mapSheet() {
@@ -921,8 +1181,15 @@ function howtoSheet() {
     <ul>${PATTERNS.slice().reverse().map(p => `<li><b>${esc(p.name)}</b> (${p.pts} × ${p.mult}): ${esc(p.text)}</li>`).join('')}</ul>
     <h3 class="big">Stickers</h3><p>Plain stickers score 5 points. Special stickers do more:</p>
     <ul>${SPECIAL_KINDS.map(k => `<li><b>${esc(KINDS[k].name)}</b>: ${esc(KINDS[k].text)}</li>`).join('')}</ul>
-    <h3 class="big">The shop</h3><p>Win a round to earn money: a reward, $1 for each spare play, and $1 interest for every $5 you’ve saved (up to $5). Tap a card to lift it and read it, then buy it. Charms change the rules (they work left to right), tools change stickers on the front face, Algorithms level up a pattern, packs let you choose one of a few, and each stage has one upgrade that lasts all run.</p>
-    <h3 class="big">Bosses</h3><p>The third round of every stage is a boss with a rule of its own. ${esc(FINAL_CRITIC.name)} waits at the end. Solve the cube and you can keep going in endless rescrambles.</p>
+    <p>A sticker can also have a finish, on top of its kind. Find them in sticker packs, or put them on with tools:</p>
+    <ul>${FINISH_IDS.map(f => `<li><b>${esc(FINISHES[f].name)}</b>: ${esc(FINISHES[f].text)}</li>`).join('')}</ul>
+    <h3 class="big">Finger tricks</h3><p>A finger trick is a few moves you know by heart, like R U R’ U’. Buy them in the shop or find them in Trick Packs, and keep them all run (you have room for ${BASE.trickSlots}). In a round, tap the trick card by your tools, pick a trick and see what the front face would play after it, then Do it: all its moves happen for just one twist. Moves are as you see the cube: R is the right face, L the left, U the top, D the bottom, F the front, B the back; a ’ turns it the other way and a 2 turns it twice.</p>
+    <h3 class="big">Pretty patterns</h3><p>When you play, the whole cube counts too. Make one of these and the play is multiplied (if you make more than one, the best one counts):</p>
+    <ul>${PRETTY.map(p => `<li><b>${esc(p.name)}</b> (×${p.x}): ${esc(p.text)}</li>`).join('')}</ul>
+    <h3 class="big">Pop!</h3><p>Now and then a twist pops a cubie out, like a real cube. Turn it in your fingers if you like (the only way to turn a corner or flip an edge on its own), then put it back, and you get a twist back. It happens once a round at most.</p>
+    <h3 class="big">The shop</h3><p>Win a round to earn money: a reward, $1 for each spare play, and $1 interest for every $5 you’ve saved (up to $5). Tap a card to lift it and read it, then buy it. Charms change the rules (they work left to right), tools change stickers on the front face, Algorithms level up a pattern, finger tricks stay with you, packs let you choose one of a few, and each stage has one upgrade that lasts all run.</p>
+    <h3 class="big">Skipping a round</h3><p>Round 1 and Round 2 of every stage can be skipped. You miss the round’s reward and the shop after it, but you get its token: a free pack, money, free rerolls, a level up and more. The token shows on the round before you choose.</p>
+    <h3 class="big">Bosses and events</h3><p>The third round of every stage is a boss with a rule of its own. ${esc(FINAL_CRITIC.name)} waits at the end. Solve the cube and you can keep going in endless rescrambles. From stage 2, some stages start with something on offer, like a lube sale or a cube meetup: take it or leave it.</p>
   </div>`, { label: 'How to play' });
 }
 function settingsSheet() {
@@ -1028,6 +1295,27 @@ const ACT = {
   },
   toolcancel: () => cancelTool(),
   tooluse: () => useNow(UI.tool, UI.sel.slice()),
+  tricks: () => {
+    if (RUN.phase === 'round' && $('#game')) { if (UI.busy) return; if (UI.trick) { closeTricks(); sfx('tap'); } else openTricks(); return; }
+    tricksSheet();
+  },
+  tricksel: a => { if (!UI.trick) return; const uid = +a.dataset.uid; UI.trick.sel = UI.trick.sel === uid ? null : uid; sfx('tap'); trickBar(); },
+  trickdo: () => trickNow(),
+  trickcancel: () => { closeTricks(); sfx('tap'); },
+  popturn: () => popTurnNow(),
+  popplace: () => popPlaceNow(),
+  bye: a => {
+    if (a.dataset.sure !== '1') { a.dataset.sure = '1'; a.innerHTML = '<span>Sure?</span>'; a.setAttribute('aria-label', 'Tap again to skip this round'); sfx('tap'); return; }
+    const r = takeBye(RUN);
+    if (!r.ok) { toast(esc(r.why)); sfx('nope'); return; }
+    sfx('skip');
+    noteRun(RUN);
+    render();
+    fxBanner('Skipped', BYE[r.id].name, 'good', 1000);
+    if (r.msg) toast(esc(r.msg), 3400);
+  },
+  evyes: () => { const r = acceptEvent(RUN); if (!r.ok) { if (r.why) toast(esc(r.why)); sfx('nope'); return; } sfx('buy'); noteRun(RUN); render(); if (r.msg) toast(esc(r.msg), 3400); },
+  evno: () => { if (declineEvent(RUN)) { sfx('tap'); render(); } },
   collect: () => { if (collect(RUN)) { sfx('coin'); render(); } },
   pick: a => { if (inShop()) setPick({ zone: a.dataset.zone, i: +a.dataset.i }); },
   buy: () => shopBuy(),

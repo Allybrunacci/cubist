@@ -1,6 +1,6 @@
 /* Cubist — start-up: load the saved game, show home, keep it offline, and pick up new versions between rounds. */
 'use strict';
-const APP_VERSION = '2.0.1';
+const APP_VERSION = '2.1.0';
 
 let UPDATE_READY = false, lastUpdateCheck = 0;
 const busyNow = () => UI.busy || !!SHEET || (UI.screen === 'run' && RUN && RUN.phase === 'round');

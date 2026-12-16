@@ -19,6 +19,12 @@ function rotF(v, axis, ang) {
   if (axis === 1) return [x * c + z * s, y, -x * s + z * c];
   return [x * c - y * s, x * s + y * c, z];
 }
+// A turn about any axis k (a unit vector), for a popped cubie spinning in your fingers.
+function rotAxis(v, k, ang) {
+  const c = Math.cos(ang), s = Math.sin(ang), d = (v[0] * k[0] + v[1] * k[1] + v[2] * k[2]) * (1 - c);
+  const x = cross(k, v);
+  return [v[0] * c + x[0] * s + k[0] * d, v[1] * c + x[1] * s + k[1] * d, v[2] * c + x[2] * s + k[2] * d];
+}
 const ease = t => 1 - Math.pow(1 - t, 3);
 // A twist settles like a real cube: it swings a little past the turn and springs back.
 const spring = t => (t >= 1 ? 1 : 1 - Math.exp(-8 * t) * Math.cos(10 * t));
@@ -118,13 +124,21 @@ class CubeView {
     this.idleRaf = requestAnimationFrame(step);
   }
   // from: where the moving part starts, as an angle away from where it ends (the real state). Default: a quarter back.
-  animate(type, axis, layer, dir, from) {
+  // o.dur and o.springy: a quicker, plainer move, for the moves of a finger trick.
+  animate(type, axis, layer, dir, from, o = {}) {
     if (from == null) from = -dir * QUARTER;
     if (Math.abs(from) < 1e-4) { this.anim = null; this.draw(); return; }
     const rm = reducedMotion();
     const base = rm ? 60 : (SET.fast ? 120 : 170) * 2.4 + (type === 'turn' ? 90 : 0);
     const k = rm ? 1 : clamp(0.5 + 0.5 * Math.abs(from) / QUARTER, 0.5, 1.7);
-    this.anim = { type, axis, layer, from, t0: performance.now(), dur: base * k, springy: !rm };
+    const dur = rm ? 60 : o.dur != null ? o.dur : base * k;
+    this.anim = { type, axis, layer, from, t0: performance.now(), dur, springy: !rm && o.springy !== false };
+    this.loop();
+  }
+  // A popped cubie turning in your fingers: n is how many stickers it has (3 for a corner, 2 for an edge).
+  popSpin(n) {
+    if (reducedMotion()) { this.draw(); return; }
+    this.spinAnim = { t0: performance.now(), dur: 300, from: n === 3 ? -Math.PI * 2 / 3 : -Math.PI };
     this.loop();
   }
   // Twist a layer: with a finger it starts from where the finger let go (phi), and can be more than one quarter.
@@ -154,7 +168,7 @@ class CubeView {
     const tick = now => {
       this.raf = 0;
       this.draw(now);
-      if (this.anim || this.peel) this.raf = requestAnimationFrame(tick);
+      if (this.anim || this.peel || this.spinAnim) this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
   }
@@ -180,8 +194,30 @@ class CubeView {
       else mov = { type: a.type, axis: a.axis, layer: a.layer, ang: a.from * (1 - (a.springy ? spring(t) : ease(t))) };
     }
     const M = st.orient;
+    // A popped cubie floats out from its place, bobbing a little, and spins when you turn it.
+    const pop = st.pop || null;
+    const popSet = pop ? new Set(pop.slots) : null;
+    const popAt = pop ? popPlaced(pop) : null;
+    let spinAng = 0;
+    if (this.spinAnim) {
+      const t = clamp((now - this.spinAnim.t0) / this.spinAnim.dur, 0, 1);
+      spinAng = this.spinAnim.from * (1 - ease(t));
+      if (t >= 1) this.spinAnim = null;
+    }
+    const bob = pop && !reducedMotion() ? Math.sin(now / 420) * 0.06 : 0;
     const items = CUBIES.map(cub => {
       const pv = matVec(M, cub.ph);
+      if (popSet && cub.slots.some(s => popSet.has(s))) {
+        // out from its place, and towards you, so it's never hidden behind the cube
+        const len = Math.hypot(pv[0], pv[1], pv[2]) || 1;
+        const k = pv.map(v => v / len);
+        const C = this.C, fl = Math.hypot(C[6], C[7], C[8]) || 1;
+        const fw = [C[6] / fl, C[7] / fl, C[8] / fl];
+        const pf = pv.map((v, i) => v + k[i] * (0.55 + bob) + fw[i] * 0.55);
+        const turning = mov && mov.type === 'turn' ? [mov.axis, mov.ang] : null;
+        const pc = turning ? rotF(pf, turning[0], turning[1]) : pf;
+        return { cub, pv: pf, rot: turning, spin: { k, ang: spinAng }, ids: popAt, depth: this.cam(pc)[2], slab: 0 };
+      }
       const moving = mov && (mov.type === 'turn' || pv[mov.axis] === mov.layer);
       const rot = moving ? [mov.axis, mov.ang] : null;
       const c = rot ? rotF(pv, rot[0], rot[1]) : pv;
@@ -199,17 +235,19 @@ class CubeView {
   }
   drawCubie(it, st, M, front, frontList) {
     const ctx = this.ctx;
+    const rSpin = it.spin && it.spin.ang ? v => rotAxis(v, it.spin.k, it.spin.ang) : v => v;
+    const rTurn = it.rot ? v => rotF(v, it.rot[0], it.rot[1]) : v => v;
     for (const n0 of AXES) {
-      const n = it.rot ? rotF(n0, it.rot[0], it.rot[1]) : n0;
+      const n = rTurn(rSpin(n0));
       if (this.cam(n)[2] <= 0.002) continue;
       const slot = it.cub.slots.find(si => veq(matVec(M, SLOTS[si].n), n0));
       // the face's own right and down, so symbols sit upright as on a real cube
       let right, up;
       if (slot != null) { const d = FACE_DEF[SLOTS[slot].f]; right = matVec(M, d.r); up = matVec(M, d.u); }
       else { const others = [0, 1, 2].filter(k => n0[k] === 0); right = [0, 0, 0]; right[others[0]] = 1; up = cross(n0, right); }
-      if (it.rot) { right = rotF(right, it.rot[0], it.rot[1]); up = rotF(up, it.rot[0], it.rot[1]); }
-      const centre = [0, 1, 2].map(k => it.pv[k] + 0.5 * n0[k]);
-      const c = it.rot ? rotF(centre, it.rot[0], it.rot[1]) : centre;
+      right = rTurn(rSpin(right)); up = rTurn(rSpin(up));
+      const h = rSpin([n0[0] * 0.5, n0[1] * 0.5, n0[2] * 0.5]);
+      const c = rTurn([it.pv[0] + h[0], it.pv[1] + h[1], it.pv[2] + h[2]]);
       const o = this.pt(c), R2 = this.dirv(right), D2 = this.dirv(up).map(v => -v);
       ctx.setTransform(R2[0], R2[1], D2[0], D2[1], o[0], o[1]);
       // Light from the upper left, in front: faces turned away are darker, like a real cube on a table.
@@ -225,9 +263,9 @@ class CubeView {
       roundRect(ctx, -0.475, -0.475, 0.95, 0.95, 0.08);
       ctx.stroke();
       if (slot == null) continue;
-      const id = st.cube[slot];
+      const id = it.ids ? it.ids[slot] : st.cube[slot];
       const s = id == null ? null : st.coll[id];
-      const cell = frontList.indexOf(slot);
+      const cell = it.ids ? -1 : frontList.indexOf(slot);
       let scale = 1, alpha = 1, shown = s;
       if (this.peel && cell >= 0 && this.peel.old.has(cell)) {
         const t = this.peelT;
@@ -277,11 +315,23 @@ class CubeView {
       ctx.fillStyle = k === 'hidden' ? '#4A4A48' : k === 'stone' ? STONE.hex : col.hex;
       ctx.fillRect(-0.5, -0.5, 1, 1);
     }
-    // a glossy sticker: a soft sheen across the top
-    const g = ctx.createLinearGradient(-0.43, -0.43, 0.2, 0.43);
-    g.addColorStop(0, 'rgba(255,255,255,.26)'); g.addColorStop(0.42, 'rgba(255,255,255,.06)'); g.addColorStop(0.43, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,.06)');
-    ctx.fillStyle = g;
-    ctx.fillRect(-0.5, -0.5, 1, 1);
+    const fin = k === 'hidden' ? null : s.f;
+    if (fin === 'carbon') {
+      ctx.fillStyle = 'rgba(0,0,0,.3)';
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) if ((i + j) % 2 === 0) ctx.fillRect(-0.48 + i * 0.12, -0.48 + j * 0.12, 0.12, 0.12);
+    }
+    // a glossy sticker: a soft sheen across the top (matte ones have none)
+    if (fin !== 'matte') {
+      const g = ctx.createLinearGradient(-0.43, -0.43, 0.2, 0.43);
+      g.addColorStop(0, 'rgba(255,255,255,.26)'); g.addColorStop(0.42, 'rgba(255,255,255,.06)'); g.addColorStop(0.43, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,.06)');
+      ctx.fillStyle = g;
+      ctx.fillRect(-0.5, -0.5, 1, 1);
+    }
+    if (fin === 'glitter') {
+      for (const [x, y, c] of [[-0.26, -0.22, '#FFFFFF'], [-0.04, -0.32, '#FFE58A'], [0.2, -0.16, '#FFFFFF'], [-0.18, 0.04, '#FFE58A'], [0.08, 0.12, '#FFFFFF'], [0.24, 0.26, '#FFE58A'], [-0.26, 0.28, '#FFFFFF'], [0.0, -0.1, '#FFFFFF']]) {
+        ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, 0.032, 0, 7); ctx.fill();
+      }
+    }
     if (o.shade) { ctx.fillStyle = `rgba(0,0,0,${o.shade.toFixed(3)})`; ctx.fillRect(-0.5, -0.5, 1, 1); }
     if (k === 'stone') {
       ctx.fillStyle = '#77746E';
@@ -312,6 +362,17 @@ class CubeView {
       ctx.save(); ctx.translate(0.12, -0.42); ctx.scale(0.0032, 0.0032); ctx.fillStyle = '#FFF3C4'; ctx.fill(symPath('sparkle').f); ctx.restore();
     }
     if (k === 'glass') { ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 0.035; roundRect(ctx, -w / 2 + 0.02, -w / 2 + 0.02, w - 0.04, w - 0.04, r); ctx.stroke(); }
+    if (fin === 'neon') {
+      ctx.save();
+      ctx.strokeStyle = '#5CF9FF'; ctx.lineWidth = 0.05;
+      ctx.shadowColor = 'rgba(92,249,255,.95)'; ctx.shadowBlur = 8 * this.dpr;
+      roundRect(ctx, -w / 2 + 0.03, -w / 2 + 0.03, w - 0.06, w - 0.06, r); ctx.stroke();
+      ctx.restore();
+    }
+    if (fin === 'matte') {
+      ctx.fillStyle = '#1A1A1A'; ctx.beginPath(); ctx.arc(-0.27, 0.27, 0.085, 0, 7); ctx.fill();
+      ctx.fillStyle = '#9A9A9A'; ctx.beginPath(); ctx.arc(-0.295, 0.245, 0.028, 0, 7); ctx.fill();
+    }
     if (k === 'lucky' || k === 'echo') {
       ctx.save(); ctx.translate(0.2, 0.2);
       ctx.fillStyle = k === 'lucky' ? '#2F7A4F' : '#3D3550';

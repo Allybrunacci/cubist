@@ -49,7 +49,7 @@ function randomSeed() {
 /* ---------- the run's rules right now ---------- */
 const CUBE_MODS = { classic: {}, gilded: {}, triad: { plays: -2, twists: 5 }, abstract: { plays: -1 } };
 function mods(r) {
-  const m = { plays: 0, twists: 0, charmSlots: 0, toolSlots: 0, shopSlots: 0, interestCap: 0, discount: 0, rerollOff: 0, stickerChoices: 0, studyFocus: 0 };
+  const m = { plays: 0, twists: 0, charmSlots: 0, toolSlots: 0, trickSlots: 0, shopSlots: 0, interestCap: 0, discount: 0, rerollOff: 0, stickerChoices: 0, studyFocus: 0 };
   const add = o => { if (o) for (const k in o) m[k] += o[k]; };
   add(CUBE_MODS[r.cubeType]);
   for (const u of r.upgrades) add(UPGRADE[u] && UPGRADE[u].mods);
@@ -59,6 +59,7 @@ function mods(r) {
 const flagsOf = r => new Set(r.charms.map(c => CHARM[c.id] && CHARM[c.id].flag).filter(Boolean));
 const charmSlots = r => BASE.charmSlots + mods(r).charmSlots;
 const toolSlots = r => BASE.toolSlots + mods(r).toolSlots;
+const trickSlots = r => BASE.trickSlots + mods(r).trickSlots;
 // The boss whose rules are in force: only in the third round, and not with Thick Skin.
 const activeCritic = r => (r.round && r.round.critic && !flagsOf(r).has('thickskin') ? r.round.critic : null);
 const twistsLeft = r => (r.round ? Math.max(0, r.round.twists - r.round.twistsUsed) : 0);
@@ -73,8 +74,9 @@ function mostPlayed(r) {
 }
 
 /* ---------- starting a run ---------- */
-function addSticker(r, c, k = 'plain') {
+function addSticker(r, c, k = 'plain', f) {
   const s = { id: r.nextId++, c, k };
+  if (f && FINISHES[f]) s.f = f;
   r.coll[s.id] = s;
   return s;
 }
@@ -82,14 +84,31 @@ function newRun(opts = {}) {
   const seed = String(opts.seed || randomSeed()).toUpperCase().slice(0, 24);
   const r = {
     v: 1, seed, rng: seedState(seed), cubeType: CUBE[opts.cube] ? opts.cube : 'classic', ex: 1, stage: 0, phase: 'intro', coins: BASE.coins,
-    charms: [], tools: [], levels: {}, played: {}, top: {}, coll: {}, nextId: 1, nextUid: 1, upgrades: [], usedCritics: [], critic: null,
-    upgradeOffer: null, round: null, shop: null, pack: null, cash: null, endless: false, seen: [],
-    stats: { plays: 0, twists: 0, bestPlay: 0, bestPid: '', roundsWon: 0, critics: [], earned: 0, started: Date.now() },
+    charms: [], tools: [], tricks: [], levels: {}, played: {}, top: {}, coll: {}, nextId: 1, nextUid: 1, upgrades: [], usedCritics: [], critic: null,
+    upgradeOffer: null, round: null, shop: null, pack: null, cash: null, endless: false, seen: [], perks: [], byes: [null, null], event: null,
+    stageMods: { twists: 0, bossX: 1 },
+    stats: { plays: 0, twists: 0, bestPlay: 0, bestPid: '', roundsWon: 0, critics: [], earned: 0, started: Date.now(), byes: 0, tricks: 0, pops: 0, pretty: 0 },
   };
   if (r.cubeType === 'triad') { for (const c of [0, 1, 2]) for (let i = 0; i < 24; i++) addSticker(r, c); }
   else for (let c = 0; c < 6; c++) for (let i = 0; i < 12; i++) addSticker(r, c, r.cubeType === 'gilded' && i === 0 ? 'gold' : 'plain');
   if (r.cubeType === 'abstract') for (let i = 0; i < 2; i++) { const id = randomCharm(r, { rare: 0 }); if (id) giveCharm(r, id); }
   startExhibition(r);
+  return r;
+}
+// A run saved by an older version: fill in what's new, so it carries on as it was.
+function migrateRun(r) {
+  if (!Array.isArray(r.tricks)) r.tricks = [];
+  if (!Array.isArray(r.perks)) r.perks = [];
+  if (!Array.isArray(r.byes)) r.byes = [null, null];
+  if (r.event === undefined) r.event = null;
+  if (!r.stageMods || typeof r.stageMods !== 'object') r.stageMods = { twists: 0, bossX: 1 };
+  for (const k of ['byes', 'tricks', 'pops', 'pretty']) if (typeof r.stats[k] !== 'number') r.stats[k] = 0;
+  const rd = r.round;
+  if (rd) {
+    if (typeof rd.tricksDone !== 'number') rd.tricksDone = 0;
+    if (typeof rd.tricksBanked !== 'number') rd.tricksBanked = 0;
+    if (rd.pop === undefined) rd.pop = null;
+  }
   return r;
 }
 function startExhibition(r) {
@@ -104,12 +123,17 @@ function startExhibition(r) {
   }
   const offers = UPGRADES.filter(u => !r.upgrades.includes(u.id) && (!u.need || r.upgrades.includes(u.need)));
   r.upgradeOffer = offers.length ? pickOne(r, offers).id : null;
+  r.stageMods = { twists: 0, bossX: 1 };
+  r.byes = rollByes(r);
+  r.event = rollEvent(r);
 }
 // What the next round asks of you, before you start it.
 function roundInfo(r, stage = r.stage) {
   const critic = stage === 2 ? r.critic : null;
   const skin = flagsOf(r).has('thickskin');
-  return { stage, name: STAGES[stage].name, target: roundTarget(r.ex, stage, skin ? null : critic), critic, reward: STAGES[stage].reward, disabled: !!critic && skin };
+  let target = roundTarget(r.ex, stage, skin ? null : critic);
+  if (stage === 2 && r.stageMods && r.stageMods.bossX !== 1) target = Math.round(target * r.stageMods.bossX);
+  return { stage, name: STAGES[stage].name, target, critic, reward: STAGES[stage].reward, disabled: !!critic && skin, bye: stage < 2 && r.byes ? r.byes[stage] : null };
 }
 function startRound(r) {
   if (r.phase !== 'intro') return false;
@@ -118,6 +142,9 @@ function startRound(r) {
   const critic = info.critic && !info.disabled ? info.critic : null;
   let plays = Math.max(1, BASE.plays + m.plays);
   let twists = Math.max(0, BASE.twists + m.twists);
+  twists += (r.stageMods && r.stageMods.twists) || 0;
+  // A warm-up lap or fresh legs, from skipping a round.
+  for (const [p, t] of [['warmup', 5], ['freshlegs', 4]]) { const i = r.perks.indexOf(p); if (i >= 0) { r.perks.splice(i, 1); plays += 1; twists += t; } }
   if (critic === 'minimalist') plays = 1;
   if (critic === 'hurrier') twists = Math.floor(twists / 2);
   if (critic === 'formalist') twists = 0;
@@ -128,7 +155,9 @@ function startRound(r) {
     stage: r.stage, critic: info.critic, target: info.target, score: 0, plays, playsLeft: plays, playsMade: 0, twists, twistsUsed: 0,
     cube, orient: M_ID.slice(), bag: ids.slice(54), used: [], undo: [], played: [], firstPid: null, twistedSinceLast: false,
     snob: critic === 'coloursnob' ? shuffle(r, [0, 1, 2, 3, 4, 5]).slice(0, 2) : null,
+    tricksDone: 0, tricksBanked: 0, pop: null, popped: false,
   };
+  r.event = null;
   r.phase = 'round';
   const api = runApi(r);
   for (const c of r.charms.slice()) { const d = CHARM[c.id]; if (d && d.roundStart) d.roundStart(r, c, api); }
@@ -145,6 +174,7 @@ function twistBlocked(r, axis, layer) {
   if (r.phase !== 'round' || !r.round) return 'Not now.';
   const crit = activeCritic(r);
   if (layer === 'all') return '';
+  if (r.round.pop) return 'Put the popped cubie back first.';
   if (crit === 'stickler' && layer === 0) return `${CRITIC.stickler.name}: the middle layers won’t turn.`;
   if (!isFreeTwist(r, layer) && twistsLeft(r) <= 0) return 'No twists left this round. Undo one, or play.';
   if (crit === 'collector' && !isFreeTwist(r, layer) && r.coins < 1) return `${CRITIC.collector.name} charges $1 a twist, and you’re out of money.`;
@@ -157,7 +187,7 @@ function twist(r, axis, layer, dir) {
   if (activeCritic(r) === 'contrarian') dir = -dir;
   const free = isFreeTwist(r, layer);
   const paid = !free && activeCritic(r) === 'collector' ? 1 : 0;
-  rd.undo.push({ cube: rd.cube.slice(), twistsUsed: rd.twistsUsed, paid, twistedSinceLast: rd.twistedSinceLast });
+  rd.undo.push({ cube: rd.cube.slice(), twistsUsed: rd.twistsUsed, paid, twistedSinceLast: rd.twistedSinceLast, tricksDone: rd.tricksDone });
   if (rd.undo.length > 60) rd.undo.shift();
   const h = viewToHome(rd.orient, axis, layer, dir);
   rd.cube = applyMove(rd.cube, h.axis, h.layer, h.dir);
@@ -165,7 +195,8 @@ function twist(r, axis, layer, dir) {
   r.coins -= paid;
   rd.twistedSinceLast = true;
   r.stats.twists++;
-  return { ok: true, axis, layer, dir, free };
+  const popped = maybePop(r);
+  return { ok: true, axis, layer, dir, free, popped };
 }
 function turnCube(r, axis, dir) {
   if (!r.round) return false;
@@ -174,10 +205,118 @@ function turnCube(r, axis, dir) {
 }
 function undo(r) {
   const rd = r.round;
-  if (!rd || r.phase !== 'round' || !rd.undo.length) return false;
+  if (!rd || r.phase !== 'round' || !rd.undo.length || rd.pop) return false;
   const u = rd.undo.pop();
   rd.cube = u.cube; rd.twistsUsed = u.twistsUsed; r.coins += u.paid || 0; rd.twistedSinceLast = u.twistedSinceLast;
+  if (typeof u.tricksDone === 'number') rd.tricksDone = u.tricksDone;
   return true;
+}
+
+/* ---------- a cubie popping out ---------- */
+// Now and then a twist pops a cubie out, like a real cube. Turn it in your fingers if you like, then put it back:
+// a free way to twist a corner or flip an edge, and a twist back for your trouble. Once a round at most.
+const popChance = r => (flagsOf(r).has('popper') ? 0.075 : 0.025);
+function maybePop(r) {
+  const rd = r.round;
+  if (!rd || rd.popped || rd.pop || rnd(r) >= popChance(r)) return false;
+  return popCubie(r);
+}
+function popCubie(r, slots) {
+  const rd = r.round;
+  const ok = PIECES.filter(p => p.every(i => rd.cube[i] != null));
+  if (!slots) { if (!ok.length) return false; slots = pickOne(r, ok); }
+  rd.pop = { slots: slots.slice(), ids: slots.map(i => rd.cube[i]), rot: 0 };
+  for (const i of slots) rd.cube[i] = null;
+  rd.popped = true;
+  rd.undo = [];
+  r.stats.pops++;
+  if (flagsOf(r).has('popper')) { r.coins += 2; r.stats.earned += 2; }
+  return true;
+}
+function popTurn(r) {
+  const p = r.round && r.round.pop;
+  if (!p || r.phase !== 'round') return false;
+  p.rot = (p.rot + 1) % p.slots.length;
+  return true;
+}
+// Where each popped sticker would go, turned as it is now.
+function popPlaced(p) {
+  const out = {};
+  p.ids.forEach((id, k) => { out[p.slots[(k + p.rot) % p.slots.length]] = id; });
+  return out;
+}
+function popPlace(r) {
+  const rd = r.round;
+  const p = rd && rd.pop;
+  if (!p || r.phase !== 'round') return false;
+  const at = popPlaced(p);
+  for (const slot of p.slots) rd.cube[slot] = at[slot];
+  rd.pop = null;
+  rd.twists += 1;
+  rd.undo = [];
+  rd.twistedSinceLast = true;
+  return true;
+}
+
+/* ---------- finger tricks ---------- */
+const trickFree = r => { const f = flagsOf(r); return f.has('perpetual') || (f.has('warmhands') && !!r.round && !r.round.tricksDone); };
+function trickBlocked(r, uid) {
+  if (r.phase !== 'round' || !r.round) return 'Use a finger trick during a round.';
+  if (!r.tricks.some(t => t.uid === uid)) return 'That trick is gone.';
+  if (r.round.pop) return 'Put the popped cubie back first.';
+  const free = trickFree(r);
+  if (!free && twistsLeft(r) <= 0) return 'No twists left this round. Undo one, or play.';
+  if (activeCritic(r) === 'collector' && !free && r.coins < 1) return `${CRITIC.collector.name} charges $1 a twist, and you’re out of money.`;
+  return '';
+}
+// A trick's moves as they'll really happen, as you see the cube: Mirror Cube turns each one the other way.
+function trickMoves(r, id) {
+  const mirror = activeCritic(r) === 'contrarian';
+  return parseMoves(TRICK[id].moves).map(m => ({ axis: m.axis, layer: m.layer, dir: mirror ? -m.dir : m.dir, twice: m.twice }));
+}
+function applyTrick(cube, orient, moves) {
+  let c = cube;
+  for (const m of moves) {
+    const h = viewToHome(orient, m.axis, m.layer, m.dir);
+    for (let k = 0; k < (m.twice ? 2 : 1); k++) c = applyMove(c, h.axis, h.layer, h.dir);
+  }
+  return c;
+}
+function doTrick(r, uid) {
+  const why = trickBlocked(r, uid);
+  if (why) return { ok: false, why };
+  const rd = r.round;
+  const inst = r.tricks.find(t => t.uid === uid);
+  const free = trickFree(r);
+  const paid = !free && activeCritic(r) === 'collector' ? 1 : 0;
+  rd.undo.push({ cube: rd.cube.slice(), twistsUsed: rd.twistsUsed, paid, twistedSinceLast: rd.twistedSinceLast, tricksDone: rd.tricksDone });
+  if (rd.undo.length > 60) rd.undo.shift();
+  const moves = trickMoves(r, inst.id);
+  const before = rd.cube.slice();
+  rd.cube = applyTrick(rd.cube, rd.orient, moves);
+  if (!free) rd.twistsUsed++;
+  r.coins -= paid;
+  rd.twistedSinceLast = true;
+  rd.tricksDone++;
+  r.stats.twists++;
+  const popped = maybePop(r);
+  return { ok: true, id: inst.id, moves, free, before, popped };
+}
+// What the front face would play after a trick, without doing it: everything the trick changes is put back after.
+function trickPreview(r, uid) {
+  const inst = r.tricks.find(t => t.uid === uid);
+  if (!inst || !r.round || r.phase !== 'round' || r.round.pop) return null;
+  const rd = r.round;
+  const keep = { cube: rd.cube, used: rd.twistsUsed, tsl: rd.twistedSinceLast, done: rd.tricksDone, coins: r.coins };
+  const free = trickFree(r);
+  rd.cube = applyTrick(rd.cube, rd.orient, trickMoves(r, inst.id));
+  if (!free) rd.twistsUsed++;
+  if (!free && activeCritic(r) === 'collector') r.coins -= 1;
+  rd.twistedSinceLast = true;
+  rd.tricksDone++;
+  let ev = null;
+  try { ev = previewFace(r); } finally { rd.cube = keep.cube; rd.twistsUsed = keep.used; rd.twistedSinceLast = keep.tsl; rd.tricksDone = keep.done; r.coins = keep.coins; }
+  return ev;
 }
 
 /* ---------- the face you'd play ---------- */
@@ -190,24 +329,32 @@ function makeEnv(r, preview) {
   const flags = flagsOf(r);
   const critic = activeCritic(r);
   const kind = s => (critic === 'purist' ? 'plain' : s.k);
+  const finish = s => (s && s.f && critic !== 'purist' && FINISHES[s.f] ? s.f : null);
   const frontSlots = viewFace(rd.orient, 'F');
   const front = new Set(frontSlots);
   const all = rd.cube.map(id => stickerAt(r, id)).filter(Boolean);
   const others = rd.cube.filter((id, i) => !front.has(i)).map(id => stickerAt(r, id)).filter(Boolean);
+  const coll = Object.values(r.coll);
   const env = {
-    flags, critic, kind, preview, rnd: () => rnd(r), levels: r.levels, charms: resolveCharms(r.charms),
+    flags, critic, kind, finish, preview, rnd: () => rnd(r), levels: r.levels, charms: resolveCharms(r.charms),
     face: frontSlots.map(i => stickerAt(r, rd.cube[i])),
     firstPlay: rd.playsMade === 0, lastPlay: rd.playsLeft === 1, twistsLeft: twistsLeft(r), twistsUsed: rd.twistsUsed,
     twistedSinceLast: rd.twistedSinceLast, criticRound: r.stage === 2, coins: r.coins, bagLeft: rd.bag.length,
-    stonesOwned: Object.values(r.coll).filter(s => s.k === 'stone').length, collectionSize: collectionSize(r),
+    stonesOwned: coll.filter(s => s.k === 'stone').length, collectionSize: coll.length,
     all, others, played: rd.played, firstPid: rd.firstPid, fullAll: 0, fullOther: 0, backPids: [],
+    tricksDone: rd.tricksDone || 0, finishesOwned: coll.filter(s => s.f && FINISHES[s.f]).length,
   };
+  env.frontFinishes = env.face.filter(s => finish(s)).length;
   const key = matcher(env);
-  for (const f of FACES) {
-    const keys = faceStickers(r, f).map(key);
+  const faces = FACES.map(f => faceStickers(r, f));
+  FACES.forEach((f, i) => {
+    const keys = faces[i].map(key);
     if (monoOf(keys, [0, 1, 2, 3, 4, 5, 6, 7, 8], flags.has('closeenough')) !== false) { env.fullAll++; if (f !== 'F') env.fullOther++; }
-  }
+  });
   env.backPids = [...new Set(findPatterns(faceStickers(r, 'B'), env).map(c => c.pid))];
+  const fc = env.face[4];
+  env.centreMatches = fc && kind(fc) !== 'stone' ? faces.filter(fs => fs[4] && isColour(env, fs[4], fc.c)).length : 0;
+  env.pretty = prettyPatterns(faces, env);
   return env;
 }
 function previewFace(r) {
@@ -228,6 +375,10 @@ function runApi(r) {
       const slots = viewFace(r.round.orient, 'F').filter(i => r.round.cube[i] != null && r.coll[r.round.cube[i]].k !== 'wild');
       if (slots.length) r.coll[r.round.cube[pickOne(r, slots)]].k = 'wild';
     },
+    finishOnFront: () => {
+      const slots = viewFace(r.round.orient, 'F').filter(i => r.round.cube[i] != null && !r.coll[r.round.cube[i]].f);
+      if (slots.length) r.coll[r.round.cube[pickOne(r, slots)]].f = pickOne(r, FINISH_IDS);
+    },
   };
 }
 function levelUp(r, pid, why) {
@@ -237,7 +388,7 @@ function levelUp(r, pid, why) {
 }
 function play(r) {
   const rd = r.round;
-  if (r.phase !== 'round' || !rd || rd.playsLeft <= 0) return null;
+  if (r.phase !== 'round' || !rd || rd.playsLeft <= 0 || rd.pop) return null;
   const env = makeEnv(r, false);
   const ev = evaluateFace(env);
   const pid = ev.pid || 'single';
@@ -245,10 +396,15 @@ function play(r) {
   const frontSlots = viewFace(rd.orient, 'F');
   const res = {
     passes: ev.passes, total: ev.total, pid, cells: ev.cells, money: 0, luckyHits: 0, stones: 0, shattered: 0,
-    peeled: [], refills: [], msgs: [], gone: [], before: rd.score,
+    peeled: [], refills: [], stayed: [], msgs: [], gone: [], before: rd.score, pretty: ev.pretty || [],
   };
   rd._msgs = res.msgs;
   for (const p of ev.passes) { res.money += p.money; res.luckyHits += p.luckyHits; res.stones += p.stones; }
+  // The finger tricks done since the last play now count for good (they can't be undone any more).
+  res.newTricks = rd.tricksDone - rd.tricksBanked;
+  rd.tricksBanked = rd.tricksDone;
+  r.stats.tricks += res.newTricks;
+  if (res.pretty.length) r.stats.pretty++;
   const most = mostPlayed(r);
   rd.score += ev.total;
   rd.playsLeft--; rd.playsMade++;
@@ -274,11 +430,12 @@ function play(r) {
   const api = runApi(r);
   for (const c of r.charms.slice()) { const d = CHARM[c.id]; if (d && d.after) d.after(r, c, res, api); }
   dropGone(r, res);
-  // Peel the stickers that scored and refill from the bag.
+  // Peel the stickers that scored (matte ones stay put) and refill from the bag.
   for (const cell of ev.cells) {
     const slot = frontSlots[cell], id = rd.cube[slot];
     if (id == null) continue;
     const gone = shatter.has(cell);
+    if (!gone && env.finish(r.coll[id]) === 'matte') { res.stayed.push(cell); continue; }
     if (gone) delete r.coll[id]; else rd.used.push(id);
     rd.cube[slot] = null;
     res.peeled.push({ cell, id, shattered: gone });
@@ -291,6 +448,7 @@ function play(r) {
   rd.twistedSinceLast = false;
   delete rd._centre; delete rd._msgs;
   if (critic === 'visionary') { scramble(r, 20); res.scrambled = true; }
+  for (const id of res.pretty) seen(r, 'p:' + id);
   if (rd.score >= rd.target) { roundWon(r); res.won = true; }
   else if (rd.playsLeft <= 0) { r.phase = 'over'; res.lost = true; }
   return res;
@@ -310,7 +468,10 @@ function roundWon(r) {
   const lines = [];
   const m = mods(r);
   const interest = Math.min(Math.floor(Math.max(0, r.coins) / 5), BASE.interestCap + m.interestCap);
-  lines.push({ label: r.stage === 2 ? 'Boss beaten' : `${STAGES[r.stage].name} cleared`, v: STAGES[r.stage].reward });
+  const dbl = r.perks.indexOf('doubler');
+  if (dbl >= 0) r.perks.splice(dbl, 1);
+  const label = r.stage === 2 ? 'Boss beaten' : `${STAGES[r.stage].name} cleared`;
+  lines.push({ label: dbl >= 0 ? `${label}, doubled` : label, v: STAGES[r.stage].reward * (dbl >= 0 ? 2 : 1) });
   if (rd.playsLeft) lines.push({ label: `${rd.playsLeft} spare play${rd.playsLeft === 1 ? '' : 's'}`, v: rd.playsLeft });
   if (interest) lines.push({ label: 'Interest ($1 for every $5)', v: interest });
   const api = runApi(r);
@@ -367,11 +528,23 @@ function giveCharm(r, id) {
   return true;
 }
 const seen = (r, id) => { if (!r.seen.includes(id)) r.seen.push(id); };
+// A finger trick you don't have yet, mostly common ones.
+function randomTrick(r, not = []) {
+  const skip = new Set(r.tricks.map(t => t.id).concat(not));
+  const rarity = pickWeighted(r, [[R.C, 60], [R.U, 30], [R.R, 10]]);
+  let pool = TRICKS.filter(t => t.rarity === rarity && !skip.has(t.id));
+  if (!pool.length) pool = TRICKS.filter(t => !skip.has(t.id));
+  return pool.length ? pickOne(r, pool).id : null;
+}
 function shopItem(r, not) {
-  const type = pickWeighted(r, [['charm', 70], ['tool', 15], ['study', 15]]);
+  const type = pickWeighted(r, [['charm', 62], ['tool', 14], ['study', 14], ['trick', 10]]);
   if (type === 'charm') {
     const id = randomCharm(r, { not });
     if (id) { seen(r, id); return { type, id, price: priceOf(r, CHARM[id].cost) }; }
+  }
+  if (type === 'trick') {
+    const id = randomTrick(r, not);
+    if (id) { seen(r, 't:' + id); return { type, id, price: priceOf(r, TRICK[id].cost) }; }
   }
   if (type === 'study') { const s = pickOne(r, STUDIES); return { type: 'study', id: s.id, price: priceOf(r, s.cost) }; }
   const t = pickOne(r, TOOLS);
@@ -380,7 +553,7 @@ function shopItem(r, not) {
 function stockShop(r) {
   const n = BASE.shopSlots + mods(r).shopSlots;
   const items = [];
-  for (let i = 0; i < n; i++) items.push(shopItem(r, items.filter(x => x.type === 'charm').map(x => x.id)));
+  for (let i = 0; i < n; i++) items.push(shopItem(r, items.filter(x => x.type === 'charm' || x.type === 'trick').map(x => x.id)));
   return items;
 }
 function openShop(r) {
@@ -391,6 +564,21 @@ function openShop(r) {
   });
   r.shop = { items: stockShop(r), packs, rerolls: 0, free: flagsOf(r).has('restock') ? 1 : 0 };
   r.pack = null;
+  shopGifts(r);
+}
+// What skipping a round left waiting for this shop: free packs, free rerolls, a free rare charm.
+function shopGifts(r) {
+  const S = r.shop, keep = [];
+  let pk = 0;
+  for (const p of r.perks) {
+    if (p.startsWith('pack:') && pk < 2 && PACK[p.slice(5)]) S.packs[pk++] = { id: p.slice(5), price: 0, gift: true };
+    else if (p === 'rerolls') S.free += 3;
+    else if (p === 'rare') {
+      const id = randomCharm(r, { weights: [[R.R, 1]], not: S.items.filter(x => x.type === 'charm').map(x => x.id) });
+      if (id) { seen(r, id); S.items.unshift({ type: 'charm', id, price: 0, gift: true }); }
+    } else keep.push(p);
+  }
+  r.perks = keep;
 }
 const rerollCost = r => (r.shop && r.shop.free > 0 ? 0 : Math.max(0, BASE.reroll - mods(r).rerollOff + r.shop.rerolls));
 function reroll(r) {
@@ -399,19 +587,27 @@ function reroll(r) {
   if (r.coins < cost) return { ok: false, why: `A reroll costs $${cost}.` };
   r.coins -= cost;
   if (r.shop.free > 0) r.shop.free--; else r.shop.rerolls++;
-  r.shop.items = stockShop(r);
+  // A free gift stays on the shelf until you take it.
+  r.shop.items = r.shop.items.filter(x => x.gift && !x.sold).concat(stockShop(r));
   return { ok: true };
+}
+const fullWhy = { charm: 'Your charm slots are full. Sell a charm first.', tool: 'Your tool slots are full. Use or sell a tool first.', trick: 'Your finger trick slots are full. Sell a trick first.' };
+function roomFor(r, type) {
+  if (type === 'charm') return r.charms.length < charmSlots(r);
+  if (type === 'tool') return r.tools.length < toolSlots(r);
+  if (type === 'trick') return r.tricks.length < trickSlots(r);
+  return true;
 }
 function buyItem(r, i) {
   const it = r.shop && r.shop.items[i];
   if (r.phase !== 'shop' || r.pack || !it || it.sold) return { ok: false };
   if (r.coins < it.price) return { ok: false, why: `You need $${it.price}.` };
-  if (it.type === 'charm' && r.charms.length >= charmSlots(r)) return { ok: false, why: 'Your charm slots are full. Sell a charm first.' };
-  if (it.type === 'tool' && r.tools.length >= toolSlots(r)) return { ok: false, why: 'Your tool slots are full. Use or sell a tool first.' };
+  if (!roomFor(r, it.type)) return { ok: false, why: fullWhy[it.type] };
   r.coins -= it.price;
   it.sold = true;
   if (it.type === 'charm') giveCharm(r, it.id);
   else if (it.type === 'tool') r.tools.push({ id: it.id, uid: r.nextUid++ });
+  else if (it.type === 'trick') r.tricks.push({ id: it.id, uid: r.nextUid++ });
   else levelUp(r, STUDY[it.id].pid);
   return { ok: true, it };
 }
@@ -425,19 +621,27 @@ function buyUpgrade(r) {
   return { ok: true, id };
 }
 const STICKER_KIND_WEIGHTS = [['gold', 20], ['glass', 18], ['lucky', 18], ['echo', 14], ['wild', 14], ['stone', 16]];
+const PACK_NEEDS = { portfolio: 'charm', masterwork: 'charm', tool: 'tool', trick: 'trick' };
 function buyPack(r, i) {
   const p = r.shop && r.shop.packs[i];
   if (r.phase !== 'shop' || r.pack || !p || p.sold) return { ok: false };
   if (r.coins < p.price) return { ok: false, why: `You need $${p.price}.` };
-  if ((p.id === 'portfolio' || p.id === 'masterwork') && r.charms.length >= charmSlots(r)) return { ok: false, why: 'Your charm slots are full. Sell a charm first.' };
-  if (p.id === 'tool' && r.tools.length >= toolSlots(r)) return { ok: false, why: 'Your tool slots are full. Use or sell a tool first.' };
+  const need = PACK_NEEDS[p.id];
+  if (need && !roomFor(r, need)) return { ok: false, why: fullWhy[need] };
   r.coins -= p.price;
   p.sold = true;
   const m = mods(r);
   let options = [];
-  if (p.id === 'sticker') for (let k = 0; k < 3 + m.stickerChoices; k++) options.push({ type: 'sticker', c: rint(r, 6), k: pickWeighted(r, STICKER_KIND_WEIGHTS) });
-  else if (p.id === 'tool') options = shuffle(r, TOOLS.slice()).slice(0, 3).map(t => ({ type: 'tool', id: t.id }));
-  else if (p.id === 'study') {
+  if (p.id === 'sticker') {
+    for (let k = 0; k < 3 + m.stickerChoices; k++) {
+      const o = { type: 'sticker', c: rint(r, 6), k: pickWeighted(r, STICKER_KIND_WEIGHTS) };
+      if (rnd(r) < 0.3) o.f = pickOne(r, FINISH_IDS);
+      options.push(o);
+    }
+  } else if (p.id === 'tool') options = shuffle(r, TOOLS.slice()).slice(0, 3).map(t => ({ type: 'tool', id: t.id }));
+  else if (p.id === 'trick') {
+    for (let k = 0; k < 3; k++) { const id = randomTrick(r, options.map(o => o.id)); if (id) { options.push({ type: 'trick', id }); seen(r, 't:' + id); } }
+  } else if (p.id === 'study') {
     let pool = shuffle(r, STUDIES.slice());
     const fav = mostPlayed(r);
     if (m.studyFocus && fav) pool = [STUDY['study_' + fav]].concat(pool.filter(s => s.pid !== fav));
@@ -458,10 +662,12 @@ function buyPack(r, i) {
 function pickFromPack(r, i) {
   const o = r.pack && r.pack.options[i];
   if (!o) return { ok: false };
-  if (o.type === 'charm') { if (r.charms.length >= charmSlots(r)) return { ok: false, why: 'Your charm slots are full. Sell a charm first.' }; giveCharm(r, o.id); }
-  else if (o.type === 'tool') { if (r.tools.length >= toolSlots(r)) return { ok: false, why: 'Your tool slots are full. Use or sell a tool first.' }; r.tools.push({ id: o.id, uid: r.nextUid++ }); }
+  if (!roomFor(r, o.type)) return { ok: false, why: fullWhy[o.type] };
+  if (o.type === 'charm') giveCharm(r, o.id);
+  else if (o.type === 'tool') r.tools.push({ id: o.id, uid: r.nextUid++ });
+  else if (o.type === 'trick') r.tricks.push({ id: o.id, uid: r.nextUid++ });
   else if (o.type === 'study') levelUp(r, STUDY[o.id].pid);
-  else addSticker(r, o.c, o.k);
+  else addSticker(r, o.c, o.k, o.f);
   r.pack = null;
   return { ok: true, o };
 }
@@ -482,6 +688,14 @@ function sellTool(r, uid) {
   r.tools.splice(i, 1);
   r.coins += 1;
   return { ok: true, v: 1 };
+}
+function sellTrick(r, uid) {
+  if (!['shop', 'round', 'intro'].includes(r.phase) || r.pack) return { ok: false };
+  const i = r.tricks.findIndex(t => t.uid === uid);
+  if (i < 0) return { ok: false };
+  r.tricks.splice(i, 1);
+  r.coins += TRICK_SELL;
+  return { ok: true, v: TRICK_SELL };
 }
 function moveCharm(r, uid, d) {
   const i = r.charms.findIndex(c => c.uid === uid), j = i + d;
@@ -506,6 +720,7 @@ function toolBlocked(r, uid, cells = []) {
   const t = TOOL[inst.id];
   if (t.pick > 0) {
     if (r.phase !== 'round') return 'Use this on stickers on the front face, during a round.';
+    if (r.round.pop) return 'Put the popped cubie back first.';
     const face = faceStickers(r);
     if (cells.some(c => !face[c])) return 'Pick stickers, not empty places.';
     if (!cells.length) return `Pick ${t.exact ? t.pick : `up to ${t.pick}`} sticker${t.pick === 1 ? '' : 's'} on the front face.`;
@@ -525,13 +740,14 @@ function useTool(r, uid, cells = []) {
   let msg = '';
   if (t.colour != null) { for (const s of ss) { s.c = t.colour; if (s.k === 'stone' || s.k === 'wild') s.k = 'plain'; } msg = `Re-stickered ${ss.length} ${COLOURS[t.colour].name.toLowerCase()}.`; }
   else if (t.kind) { for (const s of ss) s.k = t.kind; msg = `${ss.length === 1 ? 'Sticker is' : 'Stickers are'} now ${KINDS[t.kind].name.toLowerCase()}.`; }
+  else if (t.finish) { for (const s of ss) s.f = t.finish; msg = `${ss.length === 1 ? 'Sticker has' : 'Stickers have'} a ${FINISHES[t.finish].name.toLowerCase()} finish now.`; }
   else if (inst.id === 'scraper') {
     cells.forEach(c => { const slot = slots[c]; delete r.coll[rd.cube[slot]]; rd.cube[slot] = rd.bag.length ? rd.bag.pop() : null; });
     msg = `Scraped ${cells.length} out of your collection.`;
   } else if (inst.id === 'stamp') {
-    for (let k = 0; k < 2; k++) { const s = addSticker(r, ss[0].c, ss[0].k); rd.bag.splice(rint(r, rd.bag.length + 1), 0, s.id); }
+    for (let k = 0; k < 2; k++) { const s = addSticker(r, ss[0].c, ss[0].k, ss[0].f); rd.bag.splice(rint(r, rd.bag.length + 1), 0, s.id); }
     msg = 'Added 2 copies to your collection.';
-  } else if (inst.id === 'knife') { ss[0].c = ss[1].c; ss[0].k = ss[1].k; msg = 'Copied.'; }
+  } else if (inst.id === 'knife') { ss[0].c = ss[1].c; ss[0].k = ss[1].k; if (ss[1].f) ss[0].f = ss[1].f; else delete ss[0].f; msg = 'Copied.'; }
   else if (inst.id === 'windfall') { const v = Math.min(Math.max(0, r.coins), 20); r.coins += v; msg = `+$${v}.`; }
   else if (inst.id === 'notebook') { const pid = mostPlayed(r) || 'pair'; levelUp(r, pid); msg = `${PAT[pid].name} is now level ${r.levels[pid]}.`; }
   else if (inst.id === 'invitation') { const id = randomCharm(r); if (id) giveCharm(r, id); msg = id ? `${CHARM[id].name} joins your charms.` : 'No charm left to get.'; }
@@ -539,3 +755,101 @@ function useTool(r, uid, cells = []) {
   if (rd) rd.undo = [];
   return { ok: true, msg };
 }
+
+/* ---------- skipping a round ---------- */
+function rollByes(r) {
+  const pool = BYES.filter(b => !b.minEx || r.ex >= b.minEx);
+  const a = pickWeighted(r, pool.map(b => [b, b.w]));
+  const b = pickWeighted(r, pool.filter(x => x !== a).map(x => [x, x.w]));
+  return [a.id, b.id];
+}
+function byeBlocked(r) {
+  if (r.phase !== 'intro' || r.stage > 1) return 'Only Round 1 and Round 2 can be skipped.';
+  if (!r.byes || !BYE[r.byes[r.stage]]) return 'There’s nothing for skipping this round.';
+  return '';
+}
+// Skip the round (and the shop after it) for its token.
+function takeBye(r) {
+  const why = byeBlocked(r);
+  if (why) return { ok: false, why };
+  const id = r.byes[r.stage];
+  r.byes[r.stage] = null;
+  const msg = applyBye(r, id);
+  r.stats.byes++;
+  if (flagsOf(r).has('freshlegs')) r.perks.push('freshlegs');
+  for (const c of r.charms) { const d = CHARM[c.id]; if (d && d.bye) d.bye(r, c); }
+  r.event = null;
+  if (!Array.isArray(r.skipped)) r.skipped = [];
+  r.skipped.push(`${r.ex}:${r.stage}`);
+  if (r.skipped.length > 30) r.skipped.shift();
+  r.stage++;
+  return { ok: true, id, msg };
+}
+// Your most-played patterns, best first (Pair and Line if you haven't played enough yet).
+function topPatterns(r, n) {
+  const counts = r.top || r.played;
+  const ids = Object.keys(counts).filter(p => PAT[p]).sort((a, b) => counts[b] - counts[a] || PAT[b].rank - PAT[a].rank);
+  for (const d of ['pair', 'line']) if (ids.length < n && !ids.includes(d)) ids.push(d);
+  return ids.slice(0, n);
+}
+function applyBye(r, id) {
+  switch (id) {
+    case 'freemod': r.perks.push('pack:portfolio'); return 'A free Mod Pack waits in your next shop.';
+    case 'freemega': r.perks.push('pack:masterwork'); return 'A free Mega Pack waits in your next shop.';
+    case 'freetrick': r.perks.push('pack:trick'); return 'A free Trick Pack waits in your next shop.';
+    case 'rerolls': r.perks.push('rerolls'); return 'Your next shop has 3 free rerolls.';
+    case 'doubler': r.perks.push('doubler'); return 'The next round you win pays double.';
+    case 'fee': r.coins += 8; r.stats.earned += 8; return '+$8.';
+    case 'bond': { const v = Math.min(10, Math.floor(Math.max(0, r.coins) / 5)); r.coins += v; r.stats.earned += v; return `+$${v}.`; }
+    case 'warmup': r.perks.push('warmup'); return 'Your next round has +1 play and +5 twists.';
+    case 'practice': { const top = topPatterns(r, 2); for (const pid of top) levelUp(r, pid); return `${top.map(p => `${PAT[p].name} is now level ${r.levels[p]}`).join(', ')}.`; }
+    case 'haul': { for (let i = 0; i < 3; i++) addSticker(r, rint(r, 6), pickWeighted(r, STICKER_KIND_WEIGHTS)); return '3 special stickers joined your collection.'; }
+    case 'rare': r.perks.push('rare'); return 'A free rare charm waits in your next shop.';
+  }
+  return '';
+}
+
+/* ---------- something at the start of a stage ---------- */
+function rollEvent(r) {
+  if (r.ex < 2 || rnd(r) >= 0.5) return null;
+  const pool = EVENTS.filter(e => eventOk(r, e.id));
+  return pool.length ? { id: pickOne(r, pool).id } : null;
+}
+function eventOk(r, id) {
+  if (id === 'swapmeet') { const c = r.charms[r.charms.length - 1]; return !!c && CHARM[c.id].rarity <= R.U; }
+  if (id === 'garage') return r.tools.length < toolSlots(r);
+  return true;
+}
+function acceptEvent(r) {
+  if (r.phase !== 'intro' || r.stage !== 0 || !r.event) return { ok: false };
+  const e = EVENT[r.event.id];
+  if (r.coins < e.cost) return { ok: false, why: `You need $${e.cost}.` };
+  if (!eventOk(r, e.id)) return { ok: false, why: e.id === 'garage' ? 'Your tool slots are full.' : 'You have no charm to trade.' };
+  r.coins -= e.cost;
+  let msg = '';
+  if (e.id === 'meetup') { const pid = mostPlayed(r) || 'pair'; levelUp(r, pid); levelUp(r, pid); msg = `${PAT[pid].name} is now level ${r.levels[pid]}.`; }
+  else if (e.id === 'lubesale') { r.stageMods.twists += 3; msg = '+3 twists every round this stage.'; }
+  else if (e.id === 'sponsor') { r.coins += 10; r.stats.earned += 10; r.stageMods.bossX = 1.25; msg = '+$10. This stage’s boss target is 25% higher.'; }
+  else if (e.id === 'swapmeet') {
+    const idx = r.charms.length - 1, old = r.charms[idx];
+    const id = randomCharm(r, { weights: [[CHARM[old.id].rarity + 1, 1]], not: [old.id] });
+    if (id) { const d = CHARM[id]; r.charms[idx] = { id, uid: r.nextUid++, st: d.init ? d.init() : {} }; seen(r, id); msg = `${CHARM[old.id].name} is now ${d.name}.`; }
+    else msg = 'Nobody wanted to trade.';
+  } else if (e.id === 'garage') {
+    const api = runApi(r);
+    const n = r.tools.length;
+    api.giveTool(); api.giveTool();
+    msg = `${plural2(r.tools.length - n, 'tool')} for your rack.`;
+  } else if (e.id === 'lostfound') {
+    const s = addSticker(r, rint(r, 6), pickWeighted(r, STICKER_KIND_WEIGHTS), pickOne(r, FINISH_IDS));
+    msg = `A ${FINISHES[s.f].name.toLowerCase()} ${KINDS[s.k].name.toLowerCase()} sticker joined your collection.`;
+  }
+  r.event = null;
+  return { ok: true, id: e.id, msg };
+}
+function declineEvent(r) {
+  if (r.phase !== 'intro' || !r.event) return false;
+  r.event = null;
+  return true;
+}
+const plural2 = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;

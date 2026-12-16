@@ -97,6 +97,24 @@ function viewFace(M, f) {
 }
 const FRONT_OF = M => viewFace(M, 'F');
 
+// The pieces of the cube that can pop out: edges (2 stickers) and corners (3), as places in the home frame. A corner's
+// places go round it the same way every time, so turning it in your fingers moves each sticker one place on.
+const PIECES = (() => {
+  const by = new Map();
+  for (const s of SLOTS) { const k = s.p.join(','); if (!by.has(k)) by.set(k, []); by.get(k).push(s.i); }
+  const out = [];
+  for (const slots of by.values()) {
+    if (slots.length < 2) continue;
+    if (slots.length === 3) {
+      const [a, b, c] = slots.map(i => SLOTS[i].n);
+      const x = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      if (x[0] * c[0] + x[1] * c[1] + x[2] * c[2] < 0) slots.reverse();
+    }
+    out.push(slots);
+  }
+  return out;
+})();
+
 // Standard cube notation, as you see it: R U R' U' and so on.
 const NOTATION = {
   R: [0, 1, -1], L: [0, -1, 1], U: [1, 1, -1], D: [1, -1, 1], F: [2, 1, -1], B: [2, -1, 1],

@@ -39,9 +39,16 @@ function stickerSVG(s, size = 40, snob) {
   if (k === 'lucky') deco = `<g transform="translate(58 58) scale(.34)"><circle cx="50" cy="50" r="48" fill="#1F6B43"/><path d="${SYM.clover.f}" fill="#BFE8C8"/><path d="${SYM.clover.s}" stroke="#BFE8C8" stroke-width="7" fill="none" stroke-linecap="round"/></g>`;
   if (k === 'echo') deco = `<g transform="translate(58 58) scale(.34)"><circle cx="50" cy="50" r="48" fill="#3D3550"/><path d="${SYM.echo.s}" stroke="#E6DDF7" stroke-width="8" fill="none"/></g>`;
   if (k === 'stone') deco = '<circle cx="32" cy="35" r="5" fill="#77746E"/><circle cx="65" cy="30" r="3.5" fill="#AAA7A0"/><circle cx="58" cy="65" r="6" fill="#77746E"/><circle cx="30" cy="68" r="3" fill="#AAA7A0"/><circle cx="73" cy="54" r="3" fill="#77746E"/>';
+  const f = s.f && FINISHES[s.f] ? s.f : '';
+  let weave = '';
+  if (f === 'carbon') { for (let y = 9; y < 91; y += 10) for (let x = 9; x < 91; x += 10) if (((x + y - 18) / 10) % 2 === 0) weave += `<rect x="${x}" y="${y}" width="10" height="10" fill="#000" opacity=".3"/>`; }
+  if (f === 'neon') deco += '<rect x="4" y="4" width="92" height="92" rx="15" fill="none" stroke="#5CF9FF" stroke-opacity=".45" stroke-width="8"/><rect x="5" y="5" width="90" height="90" rx="14" fill="none" stroke="#5CF9FF" stroke-width="3"/>';
+  if (f === 'glitter') deco += [[24, 28, '#fff'], [46, 18, '#FFE58A'], [70, 34, '#fff'], [32, 54, '#FFE58A'], [58, 62, '#fff'], [74, 76, '#FFE58A'], [24, 78, '#fff'], [50, 40, '#fff']].map(([x, y, c]) => `<circle cx="${x}" cy="${y}" r="3.2" fill="${c}"/>`).join('');
+  if (f === 'matte') deco += '<circle cx="26" cy="74" r="9" fill="#1A1A1A"/><circle cx="23" cy="71" r="3" fill="#9A9A9A"/>';
+  const sheen = f === 'matte' ? '' : '<path d="M9 9h82v30C60 44 30 34 9 50Z" fill="#fff" opacity=".14"/>';
   return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="${id}"><rect x="9" y="9" width="82" height="82" rx="11"/></clipPath></defs>
     <rect x="1" y="1" width="98" height="98" rx="16" fill="#141414"/>
-    <g clip-path="url(#${id})"><rect width="100" height="100" fill="${fill}"/>${body}<path d="M9 9h82v30C60 44 30 34 9 50Z" fill="#fff" opacity=".14"/></g>
+    <g clip-path="url(#${id})"><rect width="100" height="100" fill="${fill}"/>${body}${weave}${sheen}</g>
     ${sym ? symPaths(sym, symInk, 0.62, k === 'wild' ? 1 : 0.78, fill) : ''}${deco}</svg>`;
 }
 function symPaths(sym, ink, scale, opacity, bg) {

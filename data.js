@@ -22,6 +22,14 @@ const KINDS = {
   echo: { name: 'Echo', text: 'Scores twice.' },
 };
 const SPECIAL_KINDS = ['gold', 'glass', 'wild', 'stone', 'lucky', 'echo'];
+// A finish sits on top of a sticker's kind: a gold sticker can be neon too.
+const FINISHES = {
+  carbon: { name: 'Carbon', text: '+30 points when it scores.' },
+  neon: { name: 'Neon', text: '+8 mult when it scores.' },
+  glitter: { name: 'Glitter', text: '×1.5 mult when it scores.' },
+  matte: { name: 'Matte', text: 'Stays on the cube when it scores, instead of peeling off.' },
+};
+const FINISH_IDS = Object.keys(FINISHES);
 
 // Cells of a face, in reading order: 0 1 2 / 3 4 5 / 6 7 8.
 const CORNER_CELLS = [0, 2, 6, 8], EDGE_CELLS = [1, 3, 5, 7], CENTRE_CELL = 4;
@@ -96,6 +104,10 @@ const CHARMS = [
   { id: 'safetyglass', name: 'Safety Glass', spr: 'goggles', rarity: R.C, cost: 4, text: 'Glass stickers never shatter.', flag: 'safetyglass' },
   { id: 'wildflower', name: 'Wildflower', spr: 'flower', rarity: R.C, cost: 4, text: 'Wild stickers give +20 points and +3 mult when they score.', sticker: (x, ch, s) => { if (x.kind(s) === 'wild') { x.pts(20); x.mul(3); } } },
   { id: 'bargain', name: 'Bargain Bin', spr: 'pricetag', rarity: R.C, cost: 4, text: 'Everything in the shop costs $1 less.', flag: 'bargain' },
+  { id: 'warmhands', name: 'Warm Hands', spr: 'gloves', rarity: R.C, cost: 4, text: 'Your first finger trick each round costs no twist.', flag: 'warmhands' },
+  { id: 'freshlegs', name: 'Fresh Legs', spr: 'run', rarity: R.C, cost: 4, text: 'When you skip a round, your next round has +1 play and +4 twists.', flag: 'freshlegs' },
+  { id: 'wrapshop', name: 'Wrap Shop', spr: 'roller', rarity: R.C, cost: 5, text: '+10 points for every sticker with a finish in your collection.', play: x => { if (x.finishesOwned) x.pts(10 * x.finishesOwned); } },
+  { id: 'popper', name: 'Popper', spr: 'popper', rarity: R.C, cost: 4, text: 'Cubies pop out three times as often, and you earn $2 each time one does.', flag: 'popper' },
   // ----- uncommon -----
   { id: 'speedcuber', name: 'Speedcuber', spr: 'stopwatch', rarity: R.U, cost: 6, text: '+1 mult for every twist you haven’t used this round.', play: x => { if (x.twistsLeft > 0) x.mul(x.twistsLeft); } },
   { id: 'godsnumber', name: 'God’s Number', spr: 'd20', rarity: R.U, cost: 6, text: '+1 mult for every twist you’ve used this round, up to 20.', play: x => { const n = Math.min(20, x.twistsUsed); if (n) x.mul(n); } },
@@ -138,6 +150,12 @@ const CHARMS = [
   { id: 'rollingstone', name: 'Rolling Stone', spr: 'stonewheel', rarity: R.U, cost: 6, text: 'Gains +15 points every time a stone sticker scores.', init: () => ({ p: 0 }), val: ch => `+${ch.st.p} points`,
     play: (x, ch) => { if (ch.st.p) x.pts(ch.st.p); }, after: (r, ch, res) => { ch.st.p += 15 * res.stones; } },
   { id: 'cleanlines', name: 'Lean Cube', spr: 'feather', rarity: R.U, cost: 6, text: '+2 mult for every sticker fewer than 72 in your collection.', play: x => { const n = 72 - x.collectionSize; if (n > 0) x.mul(2 * n); } },
+  { id: 'trickster', name: 'Trickster', spr: 'magichat', rarity: R.U, cost: 6, text: '+5 mult for every finger trick you’ve done this round.', play: x => { if (x.tricksDone) x.mul(5 * x.tricksDone); } },
+  { id: 'byeweek', name: 'Bye Week', spr: 'calendar', rarity: R.U, cost: 6, text: 'Gains +6 mult every time you skip a round.', init: () => ({ m: 0 }), val: ch => `+${ch.st.m} mult`,
+    play: (x, ch) => { if (ch.st.m) x.mul(ch.st.m); }, bye: (r, ch) => { ch.st.m += 6; } },
+  { id: 'detailer', name: 'Detailer', spr: 'spray', rarity: R.U, cost: 6, text: 'Stickers with a finish give +4 mult when they score.', sticker: (x, ch, s) => { if (x.finish(s)) x.mul(4); } },
+  { id: 'glowup', name: 'Glow Up', spr: 'glowhands', rarity: R.U, cost: 6, text: 'When a round starts, a random sticker on the front face gets a random finish for good.', roundStart: (r, ch, api) => api.finishOnFront() },
+  { id: 'centrestage', name: 'Centre Stage', spr: 'eyetarget', rarity: R.U, cost: 6, text: '+4 mult for every centre sticker on the cube that matches the front centre’s colour.', held: x => { if (x.centreMatches) x.mul(4 * x.centreMatches); } },
   // ----- rare -----
   { id: 'mosaic', name: 'Multi-Solve', spr: 'cubes', rarity: R.R, cost: 8, text: 'Every different pattern on the face scores, not just the best one.', flag: 'mosaic' },
   { id: 'kintsugi', name: 'Glass Shards', spr: 'shards', rarity: R.R, cost: 8, text: 'Gains ×0.5 mult every time a glass sticker shatters.', init: () => ({ x: 1 }), val: ch => `×${fmtX(ch.st.x)} mult`,
@@ -154,6 +172,10 @@ const CHARMS = [
   { id: 'patina', name: 'Broken In', spr: 'shoe', rarity: R.R, cost: 8, text: 'Gains ×0.15 mult for every round you win.', init: () => ({ x: 1 }), val: ch => `×${fmtX(ch.st.x)} mult`,
     play: (x, ch) => { if (ch.st.x > 1) x.xm(ch.st.x); }, roundEnd: (r, ch) => { ch.st.x = Math.round((ch.st.x + 0.15) * 100) / 100; return 0; }, noCopyEnd: true },
   { id: 'masterpiece', name: 'Full Solve', spr: 'podium', rarity: R.R, cost: 8, text: 'Full faces score ×4 mult.', play: patBonus('masterpiece', 'full', 4, 'x') },
+  { id: 'speedstack', name: 'Speed Stack', spr: 'stack', rarity: R.R, cost: 8, text: 'Gains ×0.2 mult for every finger trick you do, when you next play.', init: () => ({ x: 1 }), val: ch => `×${fmtX(ch.st.x)} mult`,
+    play: (x, ch) => { if (ch.st.x > 1) x.xm(ch.st.x); }, after: (r, ch, res) => { if (res.newTricks) ch.st.x = Math.round((ch.st.x + 0.2 * res.newTricks) * 100) / 100; } },
+  { id: 'showroom', name: 'Showroom', spr: 'rays', rarity: R.R, cost: 8, text: '×1.25 mult for every sticker with a finish on the front face.', held: x => { for (let i = 0; i < x.frontFinishes; i++) x.xm(1.25); } },
+  { id: 'patternbook', name: 'Pattern Book', spr: 'bookaura', rarity: R.R, cost: 8, text: 'Pretty patterns score an extra ×2 mult.', flag: 'patternbook' },
   // ----- legendary (only in Mega Packs) -----
   { id: 'muse', name: 'Perfect Solve', spr: 'laurel', rarity: R.L, cost: 10, text: '×1.5 mult for every Full face on the cube, the front too.', held: x => { for (let i = 0; i < x.fullAll; i++) x.xm(1.5); } },
   { id: 'goldenratio', name: 'Gold Standard', spr: 'goldstack', rarity: R.L, cost: 10, text: 'Gold stickers give ×2 mult when they score.', sticker: (x, ch, s) => { if (x.kind(s) === 'gold') x.xm(2); } },
@@ -172,6 +194,10 @@ const TOOLS = [
   { id: 'chisel', name: 'Stone Sticker', spr: 'stk:stone', pick: 2, cost: 3, kind: 'stone', text: 'Turn up to 2 stickers to stone.' },
   { id: 'horseshoe', name: 'Horseshoe', spr: 'horseshoe', pick: 2, cost: 3, kind: 'lucky', text: 'Make up to 2 stickers lucky.' },
   { id: 'tuningfork', name: 'Tuning Fork', spr: 'soundwaves', pick: 1, cost: 3, kind: 'echo', text: 'Make 1 sticker echo.' },
+  { id: 'carbonwrap', name: 'Carbon Wrap', spr: 'fin:carbon', pick: 2, cost: 3, finish: 'carbon', text: 'Give up to 2 stickers a carbon finish: +30 points when they score.' },
+  { id: 'neoncoat', name: 'Neon Coat', spr: 'fin:neon', pick: 1, cost: 3, finish: 'neon', text: 'Give 1 sticker a neon finish: +8 mult when it scores.' },
+  { id: 'glitterspray', name: 'Glitter Spray', spr: 'fin:glitter', pick: 1, cost: 3, finish: 'glitter', text: 'Give 1 sticker a glitter finish: ×1.5 mult when it scores.' },
+  { id: 'mattespray', name: 'Matte Spray', spr: 'fin:matte', pick: 2, cost: 3, finish: 'matte', text: 'Give up to 2 stickers a matte finish: they stay on the cube when they score.' },
   { id: 'scraper', name: 'Sticker Scraper', spr: 'cutter', pick: 2, cost: 3, text: 'Remove up to 2 stickers from your collection for good.' },
   { id: 'stamp', name: 'Sticker Printer', spr: 'stamper', pick: 1, cost: 3, text: 'Add 2 copies of 1 sticker to your collection.' },
   { id: 'knife', name: 'Sticker Swap', spr: 'swap', pick: 2, exact: true, cost: 3, text: 'Pick 2 stickers: the first becomes a copy of the second.' },
@@ -204,6 +230,7 @@ const UPGRADES = [
   { id: 'reroll', name: 'Reroll Discount', spr: 'dice', text: 'Rerolls cost $2 less.', mods: { rerollOff: 2 } },
   { id: 'brushes', name: 'Bigger Packs', spr: 'box', text: 'Sticker packs offer 5 stickers to choose from.', mods: { stickerChoices: 2 } },
   { id: 'encyclopaedia', name: 'Alg Sheet', spr: 'rulebook', text: 'Algorithm packs always include your most-played pattern.', mods: { studyFocus: 1 } },
+  { id: 'muscle', name: 'Muscle Memory', spr: 'handgrip', text: '+1 finger trick slot.', mods: { trickSlots: 1 } },
 ];
 const UPGRADE = Object.fromEntries(UPGRADES.map(u => [u.id, u]));
 const UPGRADE_COST = 10;
@@ -214,7 +241,7 @@ const CRITICS = [
   { id: 'contrarian', name: 'Mirror Cube', spr: 'mirror', minEx: 1, text: 'Every twist turns the other way.' },
   { id: 'stickler', name: 'Stiff Cube', spr: 'padlock', minEx: 1, text: 'The middle layers won’t turn.' },
   { id: 'coloursnob', name: 'Sun-Faded', spr: 'sun', minEx: 1, text: 'Two colours have faded to look the same.' },
-  { id: 'purist', name: 'Competition Rules', spr: 'tablet', minEx: 1, text: 'Special stickers do nothing.' },
+  { id: 'purist', name: 'Competition Rules', spr: 'tablet', minEx: 1, text: 'Special stickers and finishes do nothing.' },
   { id: 'collector', name: 'Coin-Op', spr: 'token', minEx: 1, text: 'Every twist costs $1.' },
   { id: 'pedant', name: 'No Repeats', spr: 'cancel', minEx: 1, text: 'A pattern you’ve already played this round scores nothing.' },
   { id: 'traditionalist', name: 'Method Purist', spr: 'ruler', minEx: 2, text: 'Only the pattern you play first scores this round.' },
@@ -251,7 +278,7 @@ function roundTarget(ex, stage, criticId) {
   return Math.round(t);
 }
 
-const BASE = { plays: 4, twists: 15, coins: 4, charmSlots: 5, toolSlots: 2, shopSlots: 2, interestCap: 5, reroll: 5 };
+const BASE = { plays: 4, twists: 15, coins: 4, charmSlots: 5, toolSlots: 2, trickSlots: 2, shopSlots: 2, interestCap: 5, reroll: 5 };
 
 /* ---------- starting cubes ---------- */
 const CUBES = [
@@ -268,5 +295,67 @@ const PACKS = [
   { id: 'study', name: 'Algorithm Pack', spr: 'scroll', cost: 4, weight: 3, text: 'Choose 1 of 3 Algorithms to level up a pattern.' },
   { id: 'portfolio', name: 'Mod Pack', spr: 'present', cost: 5, weight: 2, text: 'Choose 1 of 3 charms.' },
   { id: 'masterwork', name: 'Mega Pack', spr: 'bigchest', cost: 8, weight: 0.35, text: 'Choose 1 of 2 rare or legendary charms.' },
+  { id: 'trick', name: 'Trick Pack', spr: 'clubs', cost: 4, weight: 2.5, text: 'Choose 1 of 3 finger tricks.' },
 ];
 const PACK = Object.fromEntries(PACKS.map(p => [p.id, p]));
+
+/* ---------- finger tricks: a few moves you know by heart, done for one twist ----------
+   Moves are as you see the cube, outer faces only. Mirror Cube turns each move the other way. */
+const TRICKS = [
+  { id: 'trigger', name: 'Trigger', moves: "R U R' U'", rarity: R.C, cost: 4, spr: 'cw', about: 'Speedcubing’s favourite four moves.' },
+  { id: 'lefttrigger', name: 'Left Trigger', moves: "L' U' L U", rarity: R.C, cost: 4, spr: 'ccw', about: 'The same, mirrored for your left hand.' },
+  { id: 'sledge', name: 'Sledgehammer', moves: "R' F R F'", rarity: R.C, cost: 4, spr: 'clawhammer', about: 'Swings the right and front faces.' },
+  { id: 'hedge', name: 'Hedgeslammer', moves: "F R' F' R", rarity: R.C, cost: 4, spr: 'hammerdrop', about: 'The sledgehammer, the other way round.' },
+  { id: 'backtrigger', name: 'Back Trigger', moves: "U R U' R'", rarity: R.C, cost: 4, spr: 'spiralarrow', about: 'The top first, then the right side.' },
+  { id: 'downtrigger', name: 'Down Trigger', moves: "R' D' R D", rarity: R.C, cost: 4, spr: 'thumbdown', about: 'Works the bottom right corner.' },
+  { id: 'double', name: 'Double Trigger', moves: "R U R' U' R U R' U'", rarity: R.U, cost: 5, spr: 'juggler', about: 'Two triggers, back to back.' },
+  { id: 'wrapped', name: 'Wrapped Trigger', moves: "F R U R' U' F'", rarity: R.U, cost: 5, spr: 'wrapstar', about: 'A trigger wrapped in a front turn.' },
+  { id: 'insert', name: 'Corner Insert', moves: "U R U' R' U' F' U F", rarity: R.U, cost: 5, spr: 'jigsawbox', about: 'Drops a corner and an edge in together.' },
+  { id: 'edgecycle', name: 'Edge Cycle', moves: "R U' R U R U R U' R' U' R2", rarity: R.R, cost: 6, spr: 'cycle', about: 'Moves three top edges round, one place each.' },
+  { id: 'cornercycle', name: 'Corner Cycle', moves: "R U' L' U R' U' L U", rarity: R.R, cost: 6, spr: 'starcycle', about: 'Moves three top corners round, one place each.' },
+  { id: 'pons', name: 'Pons Asinorum', moves: 'R2 L2 U2 D2 F2 B2', rarity: R.R, cost: 6, spr: 'face:pons', about: 'A half turn of every face. On a solved cube, a checkerboard.' },
+];
+for (const t of TRICKS) {
+  t.n = t.moves.split(' ').length;
+  t.text = `${t.about} ${t.n} moves for 1 twist.`;
+}
+const TRICK = Object.fromEntries(TRICKS.map(t => [t.id, t]));
+const TRICK_SELL = 2;
+
+/* ---------- skipping a round: each of the first two rounds of a stage offers a bye token instead ---------- */
+const BYES = [
+  { id: 'freemod', name: 'Free Mod Pack', spr: 'present', w: 3, text: 'Your next shop has a free Mod Pack.' },
+  { id: 'freemega', name: 'Free Mega Pack', spr: 'bigchest', w: 1, minEx: 2, text: 'Your next shop has a free Mega Pack.' },
+  { id: 'freetrick', name: 'Free Trick Pack', spr: 'clubs', w: 3, text: 'Your next shop has a free Trick Pack.' },
+  { id: 'rerolls', name: 'Reroll Pass', spr: 'dice', w: 3, text: 'Your next shop has 3 free rerolls.' },
+  { id: 'doubler', name: 'Prize Doubler', spr: 'prize', w: 3, text: 'The next round you win pays double its reward.' },
+  { id: 'fee', name: 'Appearance Fee', spr: 'coins', w: 3, text: '+$8 now.' },
+  { id: 'bond', name: 'Savings Bond', spr: 'bank', w: 2, text: '+$1 now for every $5 you have, up to $10.' },
+  { id: 'warmup', name: 'Warm-up Lap', spr: 'run', w: 3, text: 'Your next round has +1 play and +5 twists.' },
+  { id: 'practice', name: 'Practice Session', spr: 'notebook', w: 2, text: 'Level up your two most-played patterns now.' },
+  { id: 'haul', name: 'Sticker Haul', spr: 'stk:wild', w: 2, text: 'Add 3 random special stickers to your collection now.' },
+  { id: 'rare', name: 'Rare Find', spr: 'star', w: 1, minEx: 2, text: 'Your next shop has a free rare charm in it.' },
+];
+const BYE = Object.fromEntries(BYES.map(b => [b.id, b]));
+
+/* ---------- something happening at the start of a stage: take it or leave it ---------- */
+const EVENTS = [
+  { id: 'meetup', name: 'Cube Meetup', spr: 'friends', cost: 4, text: 'Swap tips with other cubers: pay $4 to level up your most-played pattern twice.' },
+  { id: 'lubesale', name: 'Lube Sale', spr: 'oildrum', cost: 3, text: 'Pay $3 for +3 twists every round this stage.' },
+  { id: 'sponsor', name: 'Sponsor Deal', spr: 'briefcase', cost: 0, text: 'Get $10 now, but this stage’s boss target is 25% higher.' },
+  { id: 'swapmeet', name: 'Swap Meet', spr: 'swap', cost: 0, text: 'Trade your rightmost charm for a random charm one rarity higher.' },
+  { id: 'garage', name: 'Garage Sale', spr: 'shop', cost: 2, text: 'Pay $2 for 2 random tools, if you have room.' },
+  { id: 'lostfound', name: 'Lost and Found', spr: 'toolbox', cost: 0, text: 'A special sticker with a finish turns up: it joins your collection.' },
+];
+const EVENT = Object.fromEntries(EVENTS.map(e => [e.id, e]));
+
+/* ---------- pretty patterns: the whole cube, as you hold it, when you play. The best one multiplies the play. ---------- */
+const PRETTY = [
+  { id: 'sixspot', name: 'Six Spot', x: 2, text: 'All six centre stickers are different colours.' },
+  { id: 'wire', name: 'Wire', x: 3, text: 'The middle row of each of the four side faces is one colour.' },
+  { id: 'plusminus', name: 'Plus Minus', x: 3, text: 'A Cross on three or more faces.' },
+  { id: 'superflip', name: 'Superflip', x: 3, text: 'An X on three or more faces.' },
+  { id: 'checkered', name: 'Checkered Cube', x: 4, text: 'A Checkerboard on three or more faces.' },
+  { id: 'solved', name: 'Solved', x: 10, text: 'Every face is a Full face.' },
+];
+const PRETTY_BY = Object.fromEntries(PRETTY.map(p => [p.id, p]));

@@ -20,7 +20,7 @@ const STORE = 'cubist:v1';
 let META = null, RUN = null, SET = null;
 let NO_SAVE = false;
 function freshMeta() {
-  return { runs: 0, wins: 0, bestEx: 0, bestPlay: 0, bestPid: '', seen: [], critics: [], patterns: {}, unlocked: ['classic'], tips: [], history: [], twists: 0 };
+  return { runs: 0, wins: 0, bestEx: 0, bestPlay: 0, bestPid: '', seen: [], critics: [], patterns: {}, unlocked: ['classic'], tips: [], history: [], twists: 0, tricks: 0, byes: 0, pops: 0 };
 }
 function freshSettings() { return { sound: true, fast: false, map: true, theme: 'dark', motion: 'auto', symbols: false, retro: true, pixelText: true, fullscreen: true }; }
 function loadAll() {
@@ -31,12 +31,13 @@ function loadAll() {
   if (!META.unlocked.includes('classic')) META.unlocked.unshift('classic');
   if (!META.patterns || typeof META.patterns !== 'object') META.patterns = {};
   SET = Object.assign(freshSettings(), d && typeof d.settings === 'object' ? d.settings : {});
-  RUN = d && d.run && d.run.v === 1 && validRun(d.run) ? d.run : null;
+  RUN = d && d.run && d.run.v === 1 && validRun(d.run) ? migrateRun(d.run) : null;
 }
 function validRun(r) {
   try {
     if (!r.coll || !Array.isArray(r.charms) || !Array.isArray(r.rng) || r.rng.length !== 4) return false;
     if (r.charms.some(c => !CHARM[c.id]) || r.tools.some(t => !TOOL[t.id])) return false;
+    if (r.tricks != null && (!Array.isArray(r.tricks) || r.tricks.some(t => !TRICK[t.id]))) return false;
     if (r.round && (!Array.isArray(r.round.cube) || r.round.cube.length !== 54 || !Array.isArray(r.round.orient))) return false;
     return ['intro', 'round', 'cashout', 'shop', 'over', 'won'].includes(r.phase);
   } catch (e) { return false; }
@@ -69,6 +70,7 @@ function finishRun(r, won) {
   if (won && !r.winCounted) { META.wins++; r.winCounted = true; }
   for (const [pid, n] of Object.entries(r.played)) META.patterns[pid] = (META.patterns[pid] || 0) + n;
   META.twists += r.stats.twists;
+  for (const k of ['tricks', 'byes', 'pops']) META[k] = (META[k] || 0) + (r.stats[k] || 0);
   META.history.unshift({ seed: r.seed, cube: r.cubeType, ex: r.ex, won: !!(won || r.winCounted), best: r.stats.bestPlay, at: Date.now() });
   META.history = META.history.slice(0, 12);
 }
@@ -213,5 +215,9 @@ function sfx(name, k = 0) {
     case 'open': noise(0.25, 0.05, 1800); [784, 988, 1319].forEach((f, i) => sq(f, 0.08, 0.025, 0.12 + i * 0.06)); break;
     case 'boss': sq(196, 0.18, 0.035); sq(185, 0.3, 0.035, 0.2); break;
     case 'snap': noise(0.05, 0.07, 1500); break;
+    case 'pop': tone(320, 0.14, 'square', 0.04, 0, 1250); noise(0.08, 0.06, 3000, 0.02); break;
+    case 'trick': [659, 784, 988].forEach((f, i) => sq(f, 0.05, 0.025, i * 0.05)); break;
+    case 'jackpot': [784, 988, 1175, 1568, 1175, 1568, 2093].forEach((f, i) => sq(f, i === 6 ? 0.32 : 0.08, 0.035, i * 0.07)); break;
+    case 'skip': sq(523, 0.06, 0.03); sq(784, 0.06, 0.03, 0.07); sq(1047, 0.14, 0.03, 0.14); break;
   }
 }

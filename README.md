@@ -13,6 +13,7 @@ beginner's solve (White Cross to Final Solve), each with Round 1, Round 2 and a 
 - Four starting cubes to unlock, a collection book, stats and seeded runs
 - A retro arcade look: pixel fonts and pixel-art sprites, scanlines (optional), banners, confetti and chiptune blips
 - Optional colour symbols, so colour is never the only clue; pixel text and motion can be turned down
+- Every screen fits the phone it's on, with no scrolling and no pull-to-refresh; on Android it can go full screen
 - Everything is saved on the phone and works offline
 
 Open https://allybrunacci.github.io/cubist/ in Safari, then Share › Add to Home Screen.

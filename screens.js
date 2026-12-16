@@ -92,9 +92,47 @@ function render() {
   if (UI.screen === 'run' && RUN.phase === 'shop') { mountPack(); coachLater('shop', '.shop', 'The shop', 'Tap a card to lift it and read it, then BUY. Charms change the rules: you can hold 5 at a time.'); }
   if (UI.screen === 'run' && RUN.phase === 'cashout' && fresh) mountCash();
   if (UI.screen === 'run' && RUN.phase === 'won' && fresh) fxConfetti();
+  fitScreen();
   saveSoon();
 }
 function go(screen) { UI.screen = screen; render(); }
+
+/* ---------- fitting the screen ---------- */
+// The play screens are exactly the visible screen, so there's nothing to scroll (or pull down). One that doesn't fit gets
+// tighter step by step (t1 to t3), and the game screen tightens to give the cube room too. If it still doesn't fit, it
+// scrolls rather than cut anything off. Sizes come from the layout, so animations moving things about don't count.
+const FIT = new Set(['home', 'intro', 'round', 'cashout', 'shop', 'over', 'won']);
+function overflows(box, items) {
+  const cs = getComputedStyle(box);
+  const room = box.clientHeight - (parseFloat(cs.paddingBottom) || 0) + 1;
+  for (const el of items) {
+    const pos = getComputedStyle(el).position;
+    if (pos === 'fixed' || pos === 'absolute' || !el.offsetHeight) continue;
+    if (el.offsetTop + el.offsetHeight > room) return true;
+  }
+  return false;
+}
+function fitScreen(keep) {
+  const app = $('#app');
+  if (!app) return;
+  const on = FIT.has(UI.screen === 'run' && RUN ? RUN.phase : UI.screen);
+  const was = keep ? ['t1', 't2', 't3'].filter(t => app.classList.contains(t)).length : 0;
+  app.classList.remove('t1', 't2', 't3', 'spill');
+  app.classList.toggle('fit', on);
+  if (!on) return;
+  const pv = $('.pack-view', app);
+  const stage = $('#stage', app);
+  const tooTall = () => overflows(app, app.querySelectorAll(':scope > *, :scope > .game > *, :scope > .home > *'))
+    || (!!pv && overflows(pv, pv.querySelectorAll(':scope > .pv-inner > *')));
+  const cramped = () => !!stage && stage.clientHeight < Math.min(300, app.clientHeight * 0.42);
+  let t = 0;
+  while (t < was) app.classList.add('t' + ++t);
+  while (t < 3 && (tooTall() || cramped())) app.classList.add('t' + ++t);
+  if (tooTall()) app.classList.add('spill');
+}
+let FIT_RAF = 0;
+const fitSoon = keep => { cancelAnimationFrame(FIT_RAF); FIT_RAF = requestAnimationFrame(() => fitScreen(keep)); };
+window.addEventListener('resize', () => fitSoon(false));
 
 /* ---------- the title ---------- */
 // A cube part way through a solve, to spin on the title screen.
@@ -116,10 +154,11 @@ function scrHome() {
     <div class="menu">
       ${RUN ? `<button type="button" class="btn b-blue big" data-act="continue">Continue<small>${esc(where)}</small></button>` : ''}
       <button type="button" class="btn ${RUN ? 'b-grey' : 'b-blue'} big" data-act="new">New run</button>
-      <div class="row3">
+      <div class="row3${fullOK() ? ' four' : ''}">
         <button type="button" class="btn b-grey" data-act="howto">${icon('help')}<span>How to play</span></button>
         <button type="button" class="btn b-grey" data-act="book">${icon('book')}<span>Collection</span></button>
         <button type="button" class="btn b-grey" data-act="settings">${icon('gear')}<span>Settings</span></button>
+        ${fullOK() ? `<button type="button" class="btn b-grey" data-act="fullscreen" id="fullbtn">${icon(isFull() ? 'shrink' : 'expand')}<span>${isFull() ? 'Exit full screen' : 'Full screen'}</span></button>` : ''}
       </div>
     </div>
     <p class="stats-line">${esc(st)}</p>
@@ -159,9 +198,8 @@ function scrIntro() {
     return `<div class="panel round${now ? ' now' : ''}${done ? ' done' : ''}${boss ? ' boss' : ''}" style="--p:${i + 1}">
       <div class="row"><div class="grow">
         <h2 class="big">${esc(boss ? boss.name : STAGES[i].name)}</h2>
-        <p>${boss ? esc(rule) : `Score at least <b class="num">${fmt(info.target)}</b>`}</p>
-        <p class="muted small">${boss ? `Score at least ${fmt(info.target)} · ` : ''}Reward $${info.reward}${done ? ' · Cleared' : ''}</p>
-      </div>${boss ? tokenHtml(boss, 'md') : done ? `<span class="done-mark">${icon('check')}</span>` : ''}</div>
+        ${done ? '' : boss ? `<p>${esc(rule)}</p><p class="muted small">Score at least ${fmt(info.target)} · Reward $${info.reward}</p>` : `<p>Score at least <b class="num">${fmt(info.target)}</b> <span class="muted">· Reward $${info.reward}</span></p>`}
+      </div>${boss ? tokenHtml(boss, 'md') : done ? `<span class="done-mark">Cleared${icon('check')}</span>` : ''}</div>
       ${now ? `<button type="button" class="btn ${boss ? 'b-red' : 'b-orange'} wide" data-act="start">${boss ? 'Play the boss' : `Play ${esc(STAGES[i].name)}`}</button>` : ''}
     </div>`;
   }).join('');
@@ -456,6 +494,8 @@ function pop(s) {
 function armTool(uid) {
   UI.tool = uid;
   UI.sel = [];
+  const g = $('#game');
+  if (g) g.classList.add('picking');
   pickBar();
   $('#tray').outerHTML = trayHtml();
   if (UI.view) UI.view.draw();
@@ -464,6 +504,8 @@ function cancelTool() {
   UI.tool = null; UI.sel = [];
   const pb = $('#g-pick');
   if (pb) pb.innerHTML = '';
+  const g = $('#game');
+  if (g) g.classList.remove('picking');
   if ($('#tray') && RUN) $('#tray').outerHTML = trayHtml();
   if (UI.view) UI.view.draw();
 }
@@ -475,6 +517,7 @@ function pickBar() {
   const need = t.exact ? `exactly ${t.pick}` : t.pick === 1 ? 'one sticker' : `up to ${t.pick} stickers`;
   pb.innerHTML = `<div class="pick-bar panel">${sprImg(t.spr, 'tool', 30)}<p><b>${esc(t.name)}</b>: tap ${need} on the front face. ${UI.sel.length} picked.</p>
     <button type="button" class="btn b-grey sm" data-act="toolcancel">Cancel</button><button type="button" class="btn b-green sm" data-act="tooluse" ${UI.sel.length ? '' : 'disabled'}>Use</button></div>`;
+  fitSoon(true);
 }
 function useNow(uid, cells) {
   const res = useTool(RUN, uid, cells);
@@ -483,6 +526,7 @@ function useNow(uid, cells) {
   toast(esc(res.msg));
   UI.tool = null; UI.sel = [];
   if ($('#g-pick')) $('#g-pick').innerHTML = '';
+  if ($('#game')) $('#game').classList.remove('picking');
   if (RUN.phase === 'round' && $('#game')) {
     $('#tray').outerHTML = trayHtml();
     afterChange();
@@ -597,6 +641,7 @@ function setPick(p) {
   const d = $('#detail');
   if (d) {
     d.innerHTML = detailHtml();
+    fitScreen(true);
     const r = d.getBoundingClientRect();
     if (UI.pick && (r.bottom > window.innerHeight || r.top < 0)) d.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
   }
@@ -693,6 +738,7 @@ function setPackPick(i) {
   UI.packPick = UI.packPick === i ? null : i;
   $$('.pv-cards .card').forEach((c, k) => c.classList.toggle('lift', k === UI.packPick));
   $('#pdetail').innerHTML = packDetail();
+  fitScreen(true);
   sfx(UI.packPick == null ? 'tap' : 'lift');
 }
 function packTake() {
@@ -889,6 +935,7 @@ function settingsSheet() {
     ${sw('symbols', 'Colour symbols', 'A small symbol on every sticker, so colour is never the only clue', SET.symbols)}
     ${sw('retro', 'Retro screen', 'Scanlines and darker corners, like an old arcade screen', SET.retro)}
     ${sw('pixelText', 'Pixel text', 'Turn off for an easier-to-read font in longer text', SET.pixelText)}
+    ${fullOK() ? sw('fullscreen', 'Full screen', 'Hide the browser’s bars while you play. Back leaves full screen.', SET.fullscreen) : ''}
     ${seg('motion', 'Motion', [['auto', 'Auto'], ['reduced', 'Less']])}
     <div class="btn-row"><button type="button" class="btn b-grey" data-act="reset">Reset progress</button></div>
     <div class="about"><p>Cubist ${APP_VERSION}. Everything is saved on this phone only. Works offline.</p>
@@ -897,9 +944,10 @@ function settingsSheet() {
     label: 'Settings',
     change: (e, sh) => {
       const el = e.target;
-      if (!['sound', 'fast', 'map', 'symbols', 'retro', 'pixelText'].includes(el.name)) return;
+      if (!['sound', 'fast', 'map', 'symbols', 'retro', 'pixelText', 'fullscreen'].includes(el.name)) return;
       SET[el.name] = el.checked;
       saveAll();
+      if (el.name === 'fullscreen') goFull(el.checked);
       applyTheme();
       if (el.name === 'map' && UI.screen === 'run' && RUN && RUN.phase === 'round') render();
       if (UI.view) UI.view.draw();
@@ -997,14 +1045,27 @@ const ACT = {
   packpick: a => setPackPick(+a.dataset.i),
   packtake: () => packTake(),
   packskip: () => { skipPack(RUN); UI.packPick = null; sfx('tap'); render(); },
+  fullscreen: () => { const on = !isFull(); SET.fullscreen = on; saveSoon(); goFull(on); },
   noop: () => {},
 };
+// With Full screen on, starting or carrying on a run on a phone hides the browser's bars again.
+const FULL_ACTS = new Set(['continue', 'new', 'startrun', 'start', 'play', 'collect', 'leave', 'keepgoing']);
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-act]');
   if (!a || a.closest('#sheet-root')) return;
   const f = ACT[a.dataset.act];
-  if (f) { audio(); f(a, e); }
+  if (!f) return;
+  audio();
+  if (SET.fullscreen && FULL_ACTS.has(a.dataset.act) && touchy()) goFull(true);
+  f(a, e);
 });
+const onFull = () => {
+  const b = $('#fullbtn');
+  if (b) b.innerHTML = `${icon(isFull() ? 'shrink' : 'expand')}<span>${isFull() ? 'Exit full screen' : 'Full screen'}</span>`;
+  fitSoon(false);
+};
+document.addEventListener('fullscreenchange', onFull);
+document.addEventListener('webkitfullscreenchange', onFull);
 // Keys, for playing on a computer: arrows turn the cube, R U F L D B M E S twist (Shift for the other way), Enter plays, Z undoes.
 document.addEventListener('keydown', e => {
   if (UI.screen !== 'run' || !RUN || RUN.phase !== 'round' || SHEET || e.metaKey || e.ctrlKey || e.altKey) return;

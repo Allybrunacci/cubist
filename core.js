@@ -22,7 +22,7 @@ let NO_SAVE = false;
 function freshMeta() {
   return { runs: 0, wins: 0, bestEx: 0, bestPlay: 0, bestPid: '', seen: [], critics: [], patterns: {}, unlocked: ['classic'], tips: [], history: [], twists: 0 };
 }
-function freshSettings() { return { sound: true, fast: false, map: true, theme: 'dark', motion: 'auto', symbols: false, retro: true, pixelText: true }; }
+function freshSettings() { return { sound: true, fast: false, map: true, theme: 'dark', motion: 'auto', symbols: false, retro: true, pixelText: true, fullscreen: true }; }
 function loadAll() {
   let d = null;
   try { d = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { d = null; }
@@ -84,6 +84,22 @@ function applyTheme() {
   root.classList.toggle('calm', reducedMotion());
 }
 if (window.matchMedia) { try { matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', applyTheme); } catch (e) { /* old Safari */ } }
+
+/* ---------- full screen: hides the browser's bars where a web page may (Android); on iPhone, add it to the Home Screen ---------- */
+// Worked out once at start, because going full screen also changes the display-mode media query.
+const INSTALLED = navigator.standalone === true || (!!window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches));
+const fullOK = () => !INSTALLED && !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const touchy = () => !!window.matchMedia && matchMedia('(pointer: coarse)').matches;
+function goFull(on) {
+  if (!fullOK() || on === isFull()) return;
+  try {
+    const el = document.documentElement;
+    const p = on ? (el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen())
+      : (document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen());
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) { /* not allowed here */ }
+}
 
 /* ---------- sheets ---------- */
 let SHEET = null;

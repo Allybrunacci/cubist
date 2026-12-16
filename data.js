@@ -98,7 +98,7 @@ const CHARMS = [
   { id: 'bargain', name: 'Bargain Bin', spr: 'pricetag', rarity: R.C, cost: 4, text: 'Everything in the shop costs $1 less.', flag: 'bargain' },
   // ----- uncommon -----
   { id: 'speedcuber', name: 'Speedcuber', spr: 'stopwatch', rarity: R.U, cost: 6, text: '+1 mult for every twist you haven’t used this round.', play: x => { if (x.twistsLeft > 0) x.mul(x.twistsLeft); } },
-  { id: 'godsnumber', name: 'God’s Number', spr: 'd20', rarity: R.U, cost: 6, text: '+1 mult for every twist you’ve used this round, up to 20. (Any cube can be solved in 20 moves.)', play: x => { const n = Math.min(20, x.twistsUsed); if (n) x.mul(n); } },
+  { id: 'godsnumber', name: 'God’s Number', spr: 'd20', rarity: R.U, cost: 6, text: '+1 mult for every twist you’ve used this round, up to 20.', play: x => { const n = Math.min(20, x.twistsUsed); if (n) x.mul(n); } },
   { id: 'smudge', name: 'Two-Tone', spr: 'yinyang', rarity: R.U, cost: 6, text: 'Red and orange count as one colour, and so do blue and green.', flag: 'smudge' },
   { id: 'centrepiece', name: 'Centre Cap', spr: 'bullseye', rarity: R.U, cost: 6, text: '×1.5 mult when the centre sticker scores.', sticker: (x, ch, s, cell) => { if (cell === CENTRE_CELL) x.xm(1.5); } },
   { id: 'gallerywall', name: 'Collection Shelf', spr: 'shelf', rarity: R.U, cost: 6, text: '+4 mult for each different pattern you’ve played this round, this one too.', play: x => x.mul(4 * x.patternsThisRound) },

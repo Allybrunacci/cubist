@@ -229,6 +229,7 @@ class CubeView {
     } else items.sort((p, q) => p.depth - q.depth);
     const front = new Set(viewFace(M, 'F'));
     const frontList = viewFace(M, 'F');
+    this.body = typeof bodyStyle === 'function' ? bodyStyle() : { id: 'black', c: '#111111' };
     this.peelT = this.peel ? clamp((now - this.peel.t0) / this.peel.dur, 0, 1) : null;
     for (const it of items) this.drawCubie(it, st, M, front, frontList);
     if (this.peel && this.peelT >= 1) { this.peel = null; if (this.host.peelDone) this.host.peelDone(); }
@@ -254,11 +255,18 @@ class CubeView {
       const nc = this.cam(n);
       const lit = Math.max(0, nc[0] * LIGHT[0] + nc[1] * LIGHT[1] + nc[2] * LIGHT[2]);
       const shade = 0.42 * (1 - lit);
-      // the cubie's black plastic body, with a faint sheen on its edge
-      ctx.fillStyle = '#111111';
+      // the cubie's plastic body (black unless you've picked another style), with a faint sheen on its edge
+      const body = this.body || { id: 'black', c: '#111111' };
+      ctx.fillStyle = body.c;
       roundRect(ctx, -0.5, -0.5, 1, 1, 0.09);
       ctx.fill();
-      ctx.strokeStyle = `rgba(255,255,255,${(0.05 + 0.07 * lit).toFixed(3)})`;
+      if (body.id === 'carbon') {
+        ctx.save(); ctx.clip(); ctx.fillStyle = 'rgba(255,255,255,.06)';
+        for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) if ((i + j) % 2) ctx.fillRect(-0.5 + i / 6, -0.5 + j / 6, 1 / 6, 1 / 6);
+        ctx.restore();
+      }
+      if (body.id !== 'black' && shade > 0.01) { ctx.fillStyle = `rgba(0,0,0,${(shade * 0.9).toFixed(3)})`; roundRect(ctx, -0.5, -0.5, 1, 1, 0.09); ctx.fill(); }
+      ctx.strokeStyle = `rgba(255,255,255,${(0.05 + (body.id === 'gold' ? 0.2 : 0.07) * lit).toFixed(3)})`;
       ctx.lineWidth = 0.025;
       roundRect(ctx, -0.475, -0.475, 0.95, 0.95, 0.08);
       ctx.stroke();
@@ -289,10 +297,12 @@ class CubeView {
   }
   drawSticker(s, o) {
     const ctx = this.ctx;
-    const r = 0.09, w = 0.86;
+    const bodyId = (this.body && this.body.id) || 'black';
+    // a stickerless cube is all coloured plastic: its "stickers" fill the face
+    const r = bodyId === 'stickerless' ? 0.1 : 0.09, w = bodyId === 'stickerless' ? 0.97 : 0.86;
     if (!s) {
       ctx.setLineDash([0.08, 0.07]);
-      ctx.strokeStyle = 'rgba(255,255,255,.32)';
+      ctx.strokeStyle = bodyId === 'white' || bodyId === 'gold' ? 'rgba(0,0,0,.4)' : 'rgba(255,255,255,.32)';
       ctx.lineWidth = 0.035;
       roundRect(ctx, -w / 2, -w / 2, w, w, r);
       ctx.stroke();

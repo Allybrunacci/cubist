@@ -74,6 +74,30 @@ function mostPlayed(r) {
 }
 
 /* ---------- starting a run ---------- */
+// A whole number from 0 to max (anything else is 0).
+const clamp01 = (v, max) => (Number.isInteger(v) && v > 0 ? Math.min(v, max) : 0);
+// Today in Sydney, as YYYY-MM-DD: the Daily Scramble changes at midnight there.
+function dayKey(d = new Date()) {
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d); }
+  catch (e) { return d.toISOString().slice(0, 10); }
+}
+function prevDay(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d) - 864e5).toISOString().slice(0, 10);
+}
+// Days in a row with a Daily Scramble played, up to today (or yesterday, if today's isn't played yet).
+function dailyStreak(days, today) {
+  const set = new Set(days || []);
+  let k = set.has(today) ? today : prevDay(today), n = 0;
+  while (set.has(k)) { n++; k = prevDay(k); }
+  return n;
+}
+function dailyCube(key) {
+  let h = 0;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return DAILY_CUBES[h % DAILY_CUBES.length];
+}
+const dailyOpts = key => ({ seed: 'DAILY-' + key, cube: dailyCube(key), daily: key, tier: 0 });
 function addSticker(r, c, k = 'plain', f) {
   const s = { id: r.nextId++, c, k };
   if (f && FINISHES[f]) s.f = f;
@@ -86,8 +110,8 @@ function newRun(opts = {}) {
     v: 1, seed, rng: seedState(seed), cubeType: CUBE[opts.cube] ? opts.cube : 'classic', ex: 1, stage: 0, phase: 'intro', coins: BASE.coins,
     charms: [], tools: [], tricks: [], levels: {}, played: {}, top: {}, coll: {}, nextId: 1, nextUid: 1, upgrades: [], usedCritics: [], critic: null,
     upgradeOffer: null, round: null, shop: null, pack: null, cash: null, endless: false, seen: [], perks: [], byes: [null, null], event: null,
-    stageMods: { twists: 0, bossX: 1 },
-    stats: { plays: 0, twists: 0, bestPlay: 0, bestPid: '', roundsWon: 0, critics: [], earned: 0, started: Date.now(), byes: 0, tricks: 0, pops: 0, pretty: 0 },
+    stageMods: { twists: 0, bossX: 1 }, tier: clamp01(opts.tier, TIERS.length - 1), daily: opts.daily || null,
+    stats: { plays: 0, twists: 0, bestPlay: 0, bestPid: '', roundsWon: 0, critics: [], earned: 0, started: Date.now(), byes: 0, tricks: 0, pops: 0, pretty: 0, points: 0 },
   };
   if (r.cubeType === 'triad') { for (const c of [0, 1, 2]) for (let i = 0; i < 24; i++) addSticker(r, c); }
   else for (let c = 0; c < 6; c++) for (let i = 0; i < 12; i++) addSticker(r, c, r.cubeType === 'gilded' && i === 0 ? 'gold' : 'plain');
@@ -102,7 +126,9 @@ function migrateRun(r) {
   if (!Array.isArray(r.byes)) r.byes = [null, null];
   if (r.event === undefined) r.event = null;
   if (!r.stageMods || typeof r.stageMods !== 'object') r.stageMods = { twists: 0, bossX: 1 };
-  for (const k of ['byes', 'tricks', 'pops', 'pretty']) if (typeof r.stats[k] !== 'number') r.stats[k] = 0;
+  r.tier = clamp01(r.tier, TIERS.length - 1);
+  if (r.daily === undefined) r.daily = null;
+  for (const k of ['byes', 'tricks', 'pops', 'pretty', 'points']) if (typeof r.stats[k] !== 'number') r.stats[k] = 0;
   const rd = r.round;
   if (rd) {
     if (typeof rd.tricksDone !== 'number') rd.tricksDone = 0;
@@ -132,6 +158,7 @@ function roundInfo(r, stage = r.stage) {
   const critic = stage === 2 ? r.critic : null;
   const skin = flagsOf(r).has('thickskin');
   let target = roundTarget(r.ex, stage, skin ? null : critic);
+  if (r.tier) target = Math.round(target * tierX(r.tier, stage));
   if (stage === 2 && r.stageMods && r.stageMods.bossX !== 1) target = Math.round(target * r.stageMods.bossX);
   return { stage, name: STAGES[stage].name, target, critic, reward: STAGES[stage].reward, disabled: !!critic && skin, bye: stage < 2 && r.byes ? r.byes[stage] : null };
 }
@@ -143,6 +170,7 @@ function startRound(r) {
   let plays = Math.max(1, BASE.plays + m.plays);
   let twists = Math.max(0, BASE.twists + m.twists);
   twists += (r.stageMods && r.stageMods.twists) || 0;
+  if (r.tier >= 2) twists = Math.max(0, twists - 3);
   // A warm-up lap or fresh legs, from skipping a round.
   for (const [p, t] of [['warmup', 5], ['freshlegs', 4]]) { const i = r.perks.indexOf(p); if (i >= 0) { r.perks.splice(i, 1); plays += 1; twists += t; } }
   if (critic === 'minimalist') plays = 1;
@@ -407,6 +435,7 @@ function play(r) {
   if (res.pretty.length) r.stats.pretty++;
   const most = mostPlayed(r);
   rd.score += ev.total;
+  r.stats.points += ev.total;
   rd.playsLeft--; rd.playsMade++;
   r.coins += res.money;
   r.stats.earned += res.money;
@@ -467,7 +496,7 @@ function roundWon(r) {
   const rd = r.round;
   const lines = [];
   const m = mods(r);
-  const interest = Math.min(Math.floor(Math.max(0, r.coins) / 5), BASE.interestCap + m.interestCap);
+  const interest = Math.min(Math.floor(Math.max(0, r.coins) / 5), Math.max(0, BASE.interestCap + m.interestCap - (r.tier >= 3 ? 2 : 0)));
   const dbl = r.perks.indexOf('doubler');
   if (dbl >= 0) r.perks.splice(dbl, 1);
   const label = r.stage === 2 ? 'Boss beaten' : `${STAGES[r.stage].name} cleared`;
@@ -506,6 +535,7 @@ function keepGoing(r) {
 /* ---------- the shop ---------- */
 function priceOf(r, base) {
   let p = base;
+  if (r.tier >= 3) p += 1;
   if (flagsOf(r).has('bargain')) p -= 1;
   p = Math.ceil(p * (1 - Math.min(0.75, mods(r).discount)));
   return Math.max(1, p);
@@ -853,3 +883,36 @@ function declineEvent(r) {
   return true;
 }
 const plural2 = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+/* ---------- medals ---------- */
+// Everything the medals look at: your saved progress (m), the run you're playing (r) and what just happened (e.res: a play).
+function medalStats(m, r, e = {}, today = dayKey()) {
+  const live = !!r && !r.counted;
+  const res = e.res || null;
+  const seenIds = new Set((m.seen || []).concat(r ? r.seen : []));
+  const critics = new Set((m.critics || []).concat(r ? r.stats.critics : []));
+  return {
+    bestEx: Math.max(m.bestEx || 0, r ? r.ex : 0),
+    bestPlay: Math.max(m.bestPlay || 0, r ? r.stats.bestPlay : 0),
+    wins: m.wins || 0,
+    tricks: (m.tricks || 0) + (live ? r.stats.tricks : 0),
+    pops: (m.pops || 0) + (live ? r.stats.pops : 0),
+    byes: (m.byes || 0) + (live ? r.stats.byes : 0),
+    critics: critics.size,
+    charms: CHARMS.filter(c => seenIds.has(c.id)).length,
+    coins: r ? r.coins : 0,
+    pids: res ? res.pids || [res.pid] : [],
+    pretty: res ? res.pretty || [] : [],
+    luckyHits: res ? res.luckyHits || 0 : 0,
+    firstPlayWin: !!(res && res.won && r && r.round && r.round.playsMade === 1),
+    cubeWins: m.cubeWins || {},
+    tierWins: m.tierWins || [],
+    streak: dailyStreak(m.daily && m.daily.days, today),
+    dailyWon: !!(m.daily && Object.values(m.daily.best || {}).some(b => b && b.won)),
+  };
+}
+// The medals you've just earned and don't have yet.
+function medalsDue(m, r, e, today) {
+  const s = medalStats(m, r, e, today);
+  return MEDALS.filter(x => !(m.medals && m.medals[x.id]) && x.test(s)).map(x => x.id);
+}

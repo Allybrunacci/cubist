@@ -20,18 +20,31 @@ const STORE = 'cubist:v1';
 let META = null, RUN = null, SET = null;
 let NO_SAVE = false;
 function freshMeta() {
-  return { runs: 0, wins: 0, bestEx: 0, bestPlay: 0, bestPid: '', seen: [], critics: [], patterns: {}, unlocked: ['classic'], tips: [], history: [], twists: 0, tricks: 0, byes: 0, pops: 0 };
+  return { runs: 0, wins: 0, bestEx: 0, bestPlay: 0, bestPid: '', seen: [], critics: [], patterns: {}, unlocked: ['classic'], tips: [], history: [], twists: 0, tricks: 0, byes: 0, pops: 0,
+    medals: {}, cubeWins: {}, tierWins: [], tier: 0, daily: { days: [], best: {} } };
 }
-function freshSettings() { return { sound: true, fast: false, map: true, theme: 'dark', motion: 'auto', symbols: false, retro: true, pixelText: true, fullscreen: true }; }
+function freshSettings() { return { sound: true, fast: false, map: true, theme: 'dark', motion: 'auto', symbols: false, retro: true, pixelText: true, fullscreen: true, body: 'black', mat: 'navy', back: 'speed' }; }
+const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 function loadAll() {
   let d = null;
   try { d = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { d = null; }
-  META = Object.assign(freshMeta(), d && typeof d.meta === 'object' ? d.meta : {});
-  for (const k of ['seen', 'critics', 'unlocked', 'tips', 'history']) if (!Array.isArray(META[k])) META[k] = freshMeta()[k];
+  const saved = d && isObj(d.meta) ? d.meta : {};
+  META = Object.assign(freshMeta(), saved);
+  for (const k of ['seen', 'critics', 'unlocked', 'tips', 'history', 'tierWins']) if (!Array.isArray(META[k])) META[k] = freshMeta()[k];
   if (!META.unlocked.includes('classic')) META.unlocked.unshift('classic');
-  if (!META.patterns || typeof META.patterns !== 'object') META.patterns = {};
-  SET = Object.assign(freshSettings(), d && typeof d.settings === 'object' ? d.settings : {});
+  for (const k of ['patterns', 'medals', 'cubeWins']) if (!isObj(META[k])) META[k] = {};
+  if (!isObj(META.daily) || !Array.isArray(META.daily.days) || !isObj(META.daily.best)) META.daily = { days: [], best: {} };
+  META.tier = clamp01(META.tier, TIERS.length - 1);
+  // Wins from before tiers were all at Club, so they open State; wins per cube come from the run history.
+  if (!Array.isArray(saved.tierWins) && META.wins > 0) { META.tierWins = [0]; META.tier = Math.max(META.tier, 1); }
+  if (!isObj(saved.cubeWins)) for (const h of META.history) if (h && h.won && CUBE[h.cube]) META.cubeWins[h.cube] = (META.cubeWins[h.cube] || 0) + 1;
+  // Progress from before medals: the ones already earned are given quietly, with one note.
+  if (!isObj(saved.medals) && (saved.runs || 0) > 0) META.medalsQuiet = true;
+  SET = Object.assign(freshSettings(), d && isObj(d.settings) ? d.settings : {});
+  for (const k of ['body', 'mat', 'back']) if (!STYLES[k].some(s => s.id === SET[k])) SET[k] = STYLES[k][0].id;
   RUN = d && d.run && d.run.v === 1 && validRun(d.run) ? migrateRun(d.run) : null;
+  // A run won before 2.2 and still going (on the won screen, or endless) counts for its cube too.
+  if (!isObj(saved.cubeWins) && RUN && RUN.winCounted && !RUN.counted && CUBE[RUN.cubeType]) META.cubeWins[RUN.cubeType] = (META.cubeWins[RUN.cubeType] || 0) + 1;
 }
 function validRun(r) {
   try {
@@ -67,12 +80,39 @@ function finishRun(r, won) {
   r.counted = true;
   noteRun(r);
   META.runs++;
-  if (won && !r.winCounted) { META.wins++; r.winCounted = true; }
+  if (won && !r.winCounted) { META.wins++; r.winCounted = true; noteWin(r); }
   for (const [pid, n] of Object.entries(r.played)) META.patterns[pid] = (META.patterns[pid] || 0) + n;
   META.twists += r.stats.twists;
   for (const k of ['tricks', 'byes', 'pops']) META[k] = (META[k] || 0) + (r.stats[k] || 0);
-  META.history.unshift({ seed: r.seed, cube: r.cubeType, ex: r.ex, won: !!(won || r.winCounted), best: r.stats.bestPlay, at: Date.now() });
+  noteDaily(r);
+  META.history.unshift({ seed: r.seed, cube: r.cubeType, ex: r.ex, won: !!(won || r.winCounted), best: r.stats.bestPlay, at: Date.now(), tier: r.tier || 0, daily: r.daily || null, points: r.stats.points || 0 });
   META.history = META.history.slice(0, 12);
+}
+// A win: count it for its cube and tier, and open the next tier.
+function noteWin(r) {
+  META.cubeWins[r.cubeType] = (META.cubeWins[r.cubeType] || 0) + 1;
+  const t = r.tier || 0;
+  if (!META.tierWins.includes(t)) META.tierWins.push(t);
+  META.tier = Math.max(META.tier || 0, Math.min(TIERS.length - 1, t + 1));
+  noteDaily(r);
+}
+// A Daily Scramble played: the day counts for your streak, and your best run of the day is kept.
+function noteDaily(r) {
+  if (!r || !r.daily) return;
+  const D = META.daily;
+  if (!D.days.includes(r.daily)) { D.days.push(r.daily); D.days.sort(); if (D.days.length > 120) D.days = D.days.slice(-120); }
+  const mine = { ex: r.ex, points: r.stats.points || 0, won: !!r.winCounted };
+  const cur = D.best[r.daily];
+  if (!cur || (mine.won && !cur.won) || (mine.won === cur.won && (mine.ex > cur.ex || (mine.ex === cur.ex && mine.points > cur.points)))) D.best[r.daily] = mine;
+  const keep = Object.keys(D.best).sort().slice(-60);
+  for (const k of Object.keys(D.best)) if (!keep.includes(k)) delete D.best[k];
+}
+// Medals earned since we last looked: kept for good, and handed back to show.
+function awardMedals(e) {
+  const due = medalsDue(META, RUN, e || {});
+  for (const id of due) META.medals[id] = Date.now();
+  if (META.medalsQuiet) { delete META.medalsQuiet; return due.length ? [{ quiet: due.length }] : []; }
+  return due;
 }
 
 /* ---------- look and feel ---------- */
@@ -84,7 +124,14 @@ function applyTheme() {
   root.classList.toggle('retro', !!SET.retro);
   root.classList.toggle('plain-text', !SET.pixelText);
   root.classList.toggle('calm', reducedMotion());
+  const mat = STYLES.mat.find(s => s.id === SET.mat) || STYLES.mat[0];
+  root.style.setProperty('--mat', mat.c);
+  const tc = document.querySelector('meta[name="theme-color"]');
+  if (tc) tc.setAttribute('content', mat.c);
 }
+const bodyStyle = () => STYLES.body.find(s => s.id === SET.body) || STYLES.body[0];
+// Styles you can pick: the free one, and the ones whose medal you've earned.
+const styleOpen = s => !s.medal || !!(META && META.medals && META.medals[s.medal]);
 if (window.matchMedia) { try { matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', applyTheme); } catch (e) { /* old Safari */ } }
 
 /* ---------- full screen: hides the browser's bars where a web page may (Android); on iPhone, add it to the Home Screen ---------- */
@@ -219,5 +266,6 @@ function sfx(name, k = 0) {
     case 'trick': [659, 784, 988].forEach((f, i) => sq(f, 0.05, 0.025, i * 0.05)); break;
     case 'jackpot': [784, 988, 1175, 1568, 1175, 1568, 2093].forEach((f, i) => sq(f, i === 6 ? 0.32 : 0.08, 0.035, i * 0.07)); break;
     case 'skip': sq(523, 0.06, 0.03); sq(784, 0.06, 0.03, 0.07); sq(1047, 0.14, 0.03, 0.14); break;
+    case 'medal': [1047, 1319, 1568, 2093].forEach((f, i) => sq(f, i === 3 ? 0.26 : 0.07, 0.03, i * 0.08)); break;
   }
 }

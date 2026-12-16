@@ -359,3 +359,84 @@ const PRETTY = [
   { id: 'solved', name: 'Solved', x: 10, text: 'Every face is a Full face.' },
 ];
 const PRETTY_BY = Object.fromEntries(PRETTY.map(p => [p.id, p]));
+
+/* ---------- competition tiers: harder rules, each unlocked by winning at the one before ---------- */
+const TIERS = [
+  { id: 'club', name: 'Club', text: 'The usual rules.' },
+  { id: 'state', name: 'State', text: 'Targets are 25% higher.' },
+  { id: 'national', name: 'National', text: 'As State, and 3 fewer twists every round.' },
+  { id: 'continental', name: 'Continental', text: 'As National, and everything in the shop costs $1 more, and interest stops $2 sooner.' },
+  { id: 'worlds', name: 'Worlds', text: 'As Continental, but targets are 60% higher, and bosses ask for 25% more again.' },
+];
+function tierX(tier, stage) {
+  if (!tier) return 1;
+  return tier >= 4 ? (stage === 2 ? 2 : 1.6) : 1.25;
+}
+
+/* ---------- the Daily Scramble: one run a day, the same for everyone, on a cube picked by the date ---------- */
+const DAILY_CUBES = ['classic', 'gilded', 'triad', 'abstract'];
+
+/* ---------- medals: earned once, for good. s is medalStats() (run.js). grade: 1 bronze, 2 silver, 3 gold ---------- */
+const MEDALS = [
+  { id: 'stage3', name: 'Beginner’s Method', grade: 1, spr: 'notebook', text: 'Reach stage 3.', test: s => s.bestEx >= 3 },
+  { id: 'stage6', name: 'Last Layer', grade: 2, spr: 'stack', text: 'Reach stage 6.', test: s => s.bestEx >= 6 },
+  { id: 'solved', name: 'Solved It', grade: 3, spr: 'podium', text: 'Win a run.', test: s => s.wins >= 1 },
+  { id: 'rescramble', name: 'Rescrambler', grade: 2, spr: 'whirlwind', text: 'Win, keep going, and reach the first rescramble.', test: s => s.bestEx >= EXHIBITIONS + 1 },
+  { id: 'marathon', name: 'Marathon', grade: 3, spr: 'run', text: 'Reach rescramble 4.', test: s => s.bestEx >= EXHIBITIONS + 4 },
+  { id: 'play10k', name: 'Big Play', grade: 1, spr: 'rocket', text: 'Score 10,000 in one play.', test: s => s.bestPlay >= 1e4 },
+  { id: 'play1m', name: 'Huge Play', grade: 2, spr: 'boom', text: 'Score 1,000,000 in one play.', test: s => s.bestPlay >= 1e6 },
+  { id: 'play100m', name: 'World Record', grade: 3, spr: 'trophy', text: 'Score 100,000,000 in one play.', test: s => s.bestPlay >= 1e8 },
+  { id: 'full', name: 'Full Face', grade: 1, spr: 'square', text: 'Play a Full face.', test: s => s.pids.includes('full') },
+  { id: 'rainbow', name: 'Rainbow', grade: 1, spr: 'prism', text: 'Play a Rainbow.', test: s => s.pids.includes('rainbow') },
+  { id: 'ring', name: 'Ring Leader', grade: 1, spr: 'halo', text: 'Play a Ring.', test: s => s.pids.includes('ring') },
+  { id: 'checker', name: 'Checkmate', grade: 2, spr: 'knight', text: 'Play a Checkerboard.', test: s => s.pids.includes('checker') },
+  { id: 'pretty', name: 'Pretty Thing', grade: 2, spr: 'rays', text: 'Make a pretty pattern on the whole cube.', test: s => s.pretty.length > 0 },
+  { id: 'factory', name: 'Factory Fresh', grade: 3, spr: 'cubes', text: 'Play on a cube that’s Solved.', test: s => s.pretty.includes('solved') },
+  { id: 'tricks25', name: 'Fast Fingers', grade: 1, spr: 'cw', text: 'Do 25 finger tricks.', test: s => s.tricks >= 25 },
+  { id: 'tricks200', name: 'Muscle Memory', grade: 2, spr: 'handgrip', text: 'Do 200 finger tricks.', test: s => s.tricks >= 200 },
+  { id: 'pops5', name: 'Pop Goes the Cube', grade: 1, spr: 'popper', text: 'Have 5 cubies pop out.', test: s => s.pops >= 5 },
+  { id: 'byes10', name: 'Rest Day', grade: 1, spr: 'calendar', text: 'Skip 10 rounds.', test: s => s.byes >= 10 },
+  { id: 'boss8', name: 'Boss Rush', grade: 2, spr: 'scales', text: 'Beat 8 different bosses.', test: s => s.critics >= 8 },
+  { id: 'bossall', name: 'Every Boss', grade: 3, spr: 'crown', text: 'Beat every boss, The Scrambler too.', test: s => s.critics >= CRITICS.length + 1 },
+  { id: 'charms50', name: 'Collector', grade: 2, spr: 'chest', text: 'Find 50 charms.', test: s => s.charms >= 50 },
+  { id: 'charmsall', name: 'Full Set', grade: 3, spr: 'laurel', text: 'Find every charm.', test: s => s.charms >= CHARMS.length },
+  { id: 'rich', name: 'Moneybags', grade: 2, spr: 'coins', text: 'Have $60 at once.', test: s => s.coins >= 60 },
+  { id: 'oneplay', name: 'One and Done', grade: 1, spr: 'stopwatch', text: 'Win a round with your first play.', test: s => s.firstPlayWin },
+  { id: 'lucky3', name: 'Lucky Streak', grade: 2, spr: 'clover', text: 'Get 3 lucky payouts in one play.', test: s => s.luckyHits >= 3 },
+  { id: 'gilded', name: 'Gold Medal', grade: 2, spr: 'goldstack', text: 'Win with the Gilded cube.', test: s => !!s.cubeWins.gilded },
+  { id: 'triad', name: 'Three of a Kind', grade: 2, spr: 'leaves', text: 'Win with the Triad cube.', test: s => !!s.cubeWins.triad },
+  { id: 'modded', name: 'Fully Modded', grade: 2, spr: 'gears', text: 'Win with the Modded cube.', test: s => !!s.cubeWins.abstract },
+  { id: 'state', name: 'State Champion', grade: 2, spr: 'prize', text: 'Win at State.', test: s => s.tierWins.some(t => t >= 1) },
+  { id: 'national', name: 'National Champion', grade: 2, spr: 'ticket', text: 'Win at National.', test: s => s.tierWins.some(t => t >= 2) },
+  { id: 'continental', name: 'Continental Champion', grade: 3, spr: 'star', text: 'Win at Continental.', test: s => s.tierWins.some(t => t >= 3) },
+  { id: 'worlds', name: 'World Champion', grade: 3, spr: 'trophy', text: 'Win at Worlds.', test: s => s.tierWins.includes(4) },
+  { id: 'daily3', name: 'Daily Habit', grade: 1, spr: 'sunrise', text: 'Play the Daily Scramble 3 days in a row.', test: s => s.streak >= 3 },
+  { id: 'daily7', name: 'Every Day', grade: 2, spr: 'sun', text: 'Play the Daily Scramble 7 days in a row.', test: s => s.streak >= 7 },
+  { id: 'dailywin', name: 'Daily Winner', grade: 3, spr: 'podium', text: 'Win a Daily Scramble.', test: s => s.dailyWon },
+];
+const MEDAL = Object.fromEntries(MEDALS.map(m => [m.id, m]));
+const GRADE = { 1: { name: 'Bronze', rim: '#C9824A' }, 2: { name: 'Silver', rim: '#C4CDD6' }, 3: { name: 'Gold', rim: '#FFC93D' } };
+
+/* ---------- styles, unlocked by medals: the cube's plastic, the mat, and the backs of pack cards ---------- */
+const STYLES = {
+  body: [
+    { id: 'black', name: 'Black', medal: null, c: '#111111' },
+    { id: 'white', name: 'White', medal: 'solved', c: '#E4E4DD' },
+    { id: 'stickerless', name: 'Stickerless', medal: 'rainbow', c: '#1C1C1C' },
+    { id: 'carbon', name: 'Carbon', medal: 'pops5', c: '#1E1F21' },
+    { id: 'gold', name: 'Gold', medal: 'worlds', c: '#B8862B' },
+  ],
+  mat: [
+    { id: 'navy', name: 'Navy', medal: null, c: '#142230' },
+    { id: 'green', name: 'Green', medal: 'stage3', c: '#10301F' },
+    { id: 'crimson', name: 'Crimson', medal: 'boss8', c: '#2E1418' },
+    { id: 'purple', name: 'Purple', medal: 'pretty', c: '#24173D' },
+    { id: 'slate', name: 'Slate', medal: 'charms50', c: '#22262C' },
+  ],
+  back: [
+    { id: 'speed', name: 'Speed Mat', medal: null },
+    { id: 'red', name: 'Red', medal: 'tricks25' },
+    { id: 'gold', name: 'Gold', medal: 'play1m' },
+    { id: 'rainbow', name: 'Rainbow', medal: 'daily3' },
+  ],
+};

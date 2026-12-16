@@ -5,6 +5,7 @@
 const UI = {
   screen: 'home', view: null, show: null, busy: false, skip: false, tool: null, sel: [], hl: new Set(), frozen: null,
   bookTab: 'charms', newCube: 'classic', coach: null, pick: null, packPick: null, packFresh: false, dealKey: '', trick: null,
+  newTier: null, medalQ: [],
 };
 const exName = ex => (ex <= EXHIBITIONS ? STAGE_NAMES[ex - 1] : `Rescramble ${ex - EXHIBITIONS}`);
 const exLabel = ex => (ex <= EXHIBITIONS ? `Stage ${ex} · ${STAGE_NAMES[ex - 1]}` : `Rescramble ${ex - EXHIBITIONS}`);
@@ -47,7 +48,7 @@ function cardHtml(look, o = {}) {
   const tag = o.price != null ? `<span class="tag${o.price === 0 ? ' free' : o.poor ? ' poor' : ''}">${o.price === 0 ? 'Free' : '$' + o.price}</span>` : '';
   const badge = o.badge ? `<span class="badge">${esc(o.badge)}</span>` : '';
   const cls = ['card', size, look.cls, o.lift ? 'lift' : '', o.cls].filter(Boolean).join(' ');
-  return `<button type="button" class="${cls}" style="--rim:${look.rim};--i:${o.i || 0}" data-act="${o.act}"${data} aria-label="${esc(o.label || look.name)}${o.price != null ? (o.price === 0 ? ', free' : `, $${o.price}`) : ''}">${sprImg(look.spr, look.pal, px)}${tag}${badge}</button>`;
+  return `<button type="button" class="${cls}" style="--rim:${look.rim};--i:${o.i || 0}" data-act="${o.act}"${data} aria-label="${esc(o.label || look.name)}${o.price != null ? (o.price === 0 ? ', free' : `, $${o.price}`) : ''}">${sprImg(look.spr, look.pal, px)}${tag}${badge}${o.extra || ''}</button>`;
 }
 const tokenHtml = (c, size = 'md', pal = 'boss') => `<span class="tok ${size}" aria-hidden="true">${sprImg(c.spr, pal, size === 'sm' ? 22 : 34)}</span>`;
 const isPick = (zone, i) => !!UI.pick && UI.pick.zone === zone && UI.pick.i === i;
@@ -122,8 +123,40 @@ function render() {
   if (UI.screen === 'run' && RUN.phase === 'won' && fresh) fxConfetti();
   fitScreen();
   saveSoon();
+  queueMedals(awardMedals({ t: 'tick' }));
+  flushMedals();
 }
 function go(screen) { UI.screen = screen; render(); }
+
+/* ---------- medals ---------- */
+const MEDAL_PAL = { 1: 'bronze', 2: 'white', 3: 'gold' };
+const medalTok = (m, size = 'md', got = true) => `<span class="tok ${size} medal g${m.grade}${got ? '' : ' off'}" aria-hidden="true">${sprImg(m.spr, got ? MEDAL_PAL[m.grade] : 'dim', size === 'sm' ? 22 : 34)}</span>`;
+const styleName = (k, s) => (k === 'body' ? `the ${s.name} cube` : k === 'mat' ? `the ${s.name} mat` : `${s.name} card backs`);
+function medalUnlock(id) {
+  for (const k of ['body', 'mat', 'back']) { const s = STYLES[k].find(x => x.medal === id); if (s) return styleName(k, s); }
+  return '';
+}
+function queueMedals(list) { if (list && list.length) UI.medalQ.push(...list); }
+let MEDAL_T = 0;
+// One at a time, at the top of the screen, so they never cover a toast.
+function flushMedals() {
+  if (!UI.medalQ.length || MEDAL_T) return;
+  const id = UI.medalQ.shift();
+  const el = document.createElement('div');
+  el.className = 'medal-pop';
+  el.setAttribute('role', 'status');
+  if (typeof id === 'object') el.innerHTML = `${medalTok(MEDAL.solved, 'sm')}<span><b>Medals!</b><small>${esc(`You already had ${plural(id.quiet, 'medal')}. See them in Collection.`)}</small></span>`;
+  else {
+    const m = MEDAL[id], u = medalUnlock(id);
+    el.innerHTML = `${medalTok(m, 'sm')}<span><b>${esc(`${GRADE[m.grade].name} medal: ${m.name}`)}</b><small>${esc(m.text + (u ? ` Unlocks ${u}.` : ''))}</small></span>`;
+    sfx('medal');
+  }
+  document.body.appendChild(el);
+  MEDAL_T = setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => { el.remove(); MEDAL_T = 0; flushMedals(); }, 320);
+  }, 3600);
+}
 
 /* ---------- fitting the screen ---------- */
 // The play screens are exactly the visible screen, so there's nothing to scroll (or pull down). One that doesn't fit gets
@@ -174,7 +207,8 @@ const SHOWCASE = (() => {
 })();
 function scrHome() {
   const st = META.runs ? [`Runs ${META.runs}`, `Wins ${META.wins}`, `Best stage ${Math.min(META.bestEx, 99)}`, META.bestPlay ? `Best play ${fmt(META.bestPlay)}` : ''].filter(Boolean).join(' · ') : 'Twist the cube. Make patterns. Beat the bosses.';
-  const where = RUN ? `${exShort(RUN.ex)} · ${RUN.phase === 'over' ? 'run over' : RUN.phase === 'won' ? 'solved' : RUN.phase === 'shop' ? 'in the shop' : roundLabel(RUN.stage).toLowerCase()}` : '';
+  const where = RUN ? `${exShort(RUN.ex)} · ${RUN.phase === 'over' ? 'run over' : RUN.phase === 'won' ? 'solved' : RUN.phase === 'shop' ? 'in the shop' : roundLabel(RUN.stage).toLowerCase()}${RUN.daily ? ' · daily' : ''}` : '';
+  const d = dailyInfo();
   return `<div class="home">
     ${ART.logo()}
     <p class="tagline">A roguelike on a twisting cube</p>
@@ -182,6 +216,7 @@ function scrHome() {
     <div class="menu">
       ${RUN ? `<button type="button" class="btn b-blue big" data-act="continue">Continue<small>${esc(where)}</small></button>` : ''}
       <button type="button" class="btn ${RUN ? 'b-grey' : 'b-blue'} big" data-act="new">New run</button>
+      <button type="button" class="btn b-grey daily-chip" data-act="new">${sprImg('sun', 'gold', 26)}<span><b>Daily Scramble</b><small>${esc(d.best ? `Played today · best stage ${d.best.ex}` : 'Not played today')}${d.streak ? ` · ${plural(d.streak, 'day')} in a row` : ''}</small></span></button>
       <div class="row3${fullOK() ? ' four' : ''}">
         <button type="button" class="btn b-grey" data-act="howto">${icon('help')}<span>How to play</span></button>
         <button type="button" class="btn b-grey" data-act="book">${icon('book')}<span>Collection</span></button>
@@ -198,22 +233,43 @@ function mountHome() {
 }
 
 /* ---------- a new run ---------- */
+// Today's Daily Scramble: its date, cube, your best run of it and your streak.
+function dailyInfo() {
+  const key = dayKey();
+  const label = new Date(key + 'T12:00:00Z').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return { key, label, cube: dailyCube(key), best: META.daily.best[key] || null, streak: dailyStreak(META.daily.days, key), going: !!RUN && RUN.daily === key && !RUN.counted };
+}
 function scrNew() {
+  const d = dailyInfo();
+  const tier = UI.newTier != null ? UI.newTier : Math.min(META.lastTier || 0, META.tier);
+  UI.newTier = tier;
   const opts = CUBES.map(c => {
     const open = META.unlocked.includes(c.id), on = UI.newCube === c.id;
     return `<button type="button" class="panel cube-opt${on ? ' on' : ''}${open ? '' : ' locked'}" data-act="pickcube" data-id="${c.id}" aria-pressed="${on}" ${open ? '' : 'aria-disabled="true"'}>
       <span class="co-art">${open ? ART.cube(c.id, 11) : `<span class="lockbox">${icon('lock')}</span>`}</span>
       <span class="co-main"><b class="big">${esc(c.name)}</b><small>${esc(open ? c.text : `Locked. ${c.unlock.text}`)}</small></span>${on ? `<span class="tick">${icon('check')}</span>` : ''}</button>`;
   }).join('');
+  const tiers = TIERS.map((t, i) => {
+    const open = i <= META.tier;
+    return `<button type="button" data-act="picktier" data-i="${i}" aria-pressed="${i === tier}" ${open ? '' : 'aria-disabled="true"'} aria-label="${esc(t.name)}${open ? '' : ', locked'}">${open ? '' : icon('lock')}${esc(t.name)}</button>`;
+  }).join('');
+  const best = d.best ? (d.best.won ? 'Solved it' : `Best: stage ${d.best.ex}`) + ` · ${fmt(d.best.points)} points` : 'Not played yet today';
   return `<div class="page-head"><button type="button" class="icon-btn" data-act="home" aria-label="Back">${icon('left')}</button><h1 class="big">New run</h1></div>
-    <p class="muted lead">Eight stages, named after the steps of a beginner’s solve. Each has two rounds and a boss.</p>
+    <section class="panel daily" aria-label="Daily Scramble">
+      <div class="row">${sprImg('sun', 'gold', 40)}<div class="grow"><div class="label">Daily Scramble · ${esc(d.label)}</div><b class="big">${esc(CUBE[d.cube].name)} cube</b>
+        <small>${esc(best)}${d.streak ? ` · ${plural(d.streak, 'day')} in a row` : ''}. The same cube, shops and bosses all day; a new one at midnight.</small></div></div>
+      <button type="button" class="btn b-green wide" data-act="${d.going ? 'continue' : 'daily'}">${d.going ? 'Carry on today’s scramble' : d.best ? 'Play it again' : 'Play today’s scramble'}</button>
+    </section>
+    <div class="label">Competition</div>
+    <div class="seg tiers" role="group" aria-label="Competition">${tiers}</div>
+    <p class="muted small tier-text">${esc(TIERS[tier].text)}${META.tier < TIERS.length - 1 ? ` Win at ${esc(TIERS[META.tier].name)} to open ${esc(TIERS[META.tier + 1].name)}.` : ''}</p>
     <div class="label">Starting cube</div>
     <div class="cube-pick">${opts}</div>
     <div class="label">Seed (optional)</div>
     <label class="field"><span class="vh">Seed</span><input id="seed" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Leave empty for a random run"></label>
     <p class="muted small">The same seed gives the same cubes, shops and bosses.</p>
     <div class="spacer"></div>
-    <div class="bottom-bar">${RUN ? '<p class="muted small center">This ends the run you have going.</p>' : ''}<button type="button" class="btn b-orange big wide" data-act="startrun">Start the run</button></div>`;
+    <div class="bottom-bar">${RUN && !RUN.counted ? '<p class="muted small center">A new run ends the run you have going.</p>' : ''}<button type="button" class="btn b-orange big wide" data-act="startrun">Start the run</button></div>`;
 }
 
 /* ---------- a stage: its rounds, and the whole solve ---------- */
@@ -265,8 +321,8 @@ function ladderHtml() {
 const cnt = (k, v, cls = '') => `<div class="count ${cls}"><span>${esc(k)}</span><b class="num">${esc(v)}</b></div>`;
 function runPanel() {
   const s = RUN.stats;
-  return `<div class="panel run-panel" style="--p:5"><div class="label">This run</div>
-    <div class="counts">${cnt('Best play', fmt(s.bestPlay))}${cnt('Plays', fmt(s.plays))}${cnt('Twists', fmt(s.twists))}</div>
+  return `<div class="panel run-panel" style="--p:5"><div class="label">This run${RUN.daily ? ' · Daily Scramble' : ''}${RUN.tier ? ` · ${esc(TIERS[RUN.tier].name)}` : ''}</div>
+    <div class="counts">${cnt('Best play', fmt(s.bestPlay))}${cnt('Points', fmt(s.points || 0))}${cnt('Twists', fmt(s.twists))}</div>
     <div class="counts">${cnt('Cube', CUBE[RUN.cubeType].name)}${cnt('Seed', RUN.seed)}</div></div>`;
 }
 
@@ -453,6 +509,7 @@ async function doPlay() {
   const oldFront = new Map(frontSlots.map((slot, cell) => [cell, snap[rd.cube[slot]] || null]));
   const res = play(RUN);
   if (!res) { UI.frozen = null; return; }
+  queueMedals(awardMedals({ t: 'play', res }));
   UI.busy = true; UI.skip = false;
   closeCoach();
   if (!META.tips.includes('play')) META.tips.push('play');
@@ -503,7 +560,7 @@ async function scoreAndPeel(res, rd, oldFront) {
     await fxBanner('DNF', 'Did not finish', 'bad', 1400, true);
     UI.busy = false;
     if (UI.screen === 'run' && RUN) render();
-  } else { UI.busy = false; swapTray(); afterChange(); }
+  } else { UI.busy = false; swapTray(); afterChange(); flushMedals(); }
 }
 async function animateScoring(res) {
   const n = res.passes.reduce((t, p) => t + p.steps.length, 0);
@@ -912,9 +969,11 @@ function mountPack() {
   const p = RUN.pack, d = PACK[p.id];
   const fresh = UI.packFresh && FX.on();
   UI.packFresh = false;
-  const opts = p.options.map((o, i) => cardHtml(optLook(o), { size: 'lg', act: 'packpick', data: { i }, i, lift: UI.packPick === i })).join('');
+  // A freshly opened pack deals its cards face down, then turns them over one by one.
+  const back = fresh ? '<span class="cback" aria-hidden="true"></span>' : '';
+  const opts = p.options.map((o, i) => cardHtml(optLook(o), { size: 'lg', act: 'packpick', data: { i }, i, lift: UI.packPick === i, extra: back })).join('');
   const el = document.createElement('div');
-  el.className = 'pack-view' + (fresh ? ' opening' : '');
+  el.className = `pack-view back-${SET.back}` + (fresh ? ' opening' : '');
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-modal', 'true');
   el.setAttribute('aria-label', d.name);
@@ -932,6 +991,7 @@ function mountPack() {
       el.classList.remove('opening');
       el.classList.add('dealt');
       sfx('deal');
+      p.options.forEach((o, i) => setTimeout(() => { if (el.isConnected) sfx('lift'); }, 700 + i * 230 + 200));
     }, 650);
   }
 }
@@ -963,8 +1023,8 @@ function packTake() {
 function runStats() {
   const s = RUN.stats;
   return `<div class="panel stats" style="--p:2"><div class="counts">${cnt('Reached', exShort(RUN.ex).replace(` of ${EXHIBITIONS}`, ''))}${cnt('Best play', fmt(s.bestPlay))}</div>
-    <div class="counts">${cnt('Rounds won', String(s.roundsWon))}${cnt('Twists', fmt(s.twists))}</div>
-    <p class="muted small center">${s.bestPid ? `Best pattern: ${esc(PAT[s.bestPid].name)} · ` : ''}Seed ${esc(RUN.seed)} · ${esc(CUBE[RUN.cubeType].name)} cube</p></div>`;
+    <div class="counts">${cnt('Rounds won', String(s.roundsWon))}${cnt('Points', fmt(s.points || 0))}</div>
+    <p class="muted small center">${RUN.daily ? 'Daily Scramble · ' : ''}${RUN.tier ? `${esc(TIERS[RUN.tier].name)} · ` : ''}${s.bestPid ? `Best pattern: ${esc(PAT[s.bestPid].name)} · ` : ''}Seed ${esc(RUN.seed)} · ${esc(CUBE[RUN.cubeType].name)} cube</p></div>`;
 }
 function scrOver() {
   if (!RUN.counted) { const fresh = noteRun(RUN) || []; finishRun(RUN, false); RUN.fresh = fresh; saveAll(); }
@@ -977,7 +1037,7 @@ function scrOver() {
     <div class="bottom-bar stack"><button type="button" class="btn b-orange big wide" data-act="new">New run</button><button type="button" class="btn b-grey wide" data-act="endrun">Title screen</button></div>`;
 }
 function scrWon() {
-  if (!RUN.winCounted) { RUN.fresh = noteRun(RUN) || []; META.wins++; RUN.winCounted = true; saveAll(); }
+  if (!RUN.winCounted) { RUN.fresh = noteRun(RUN) || []; META.wins++; RUN.winCounted = true; noteWin(RUN); saveAll(); }
   return `${topBar(exLabel(RUN.ex), 'Solved')}
     <div class="result"><div class="stamp good">Solved!</div><h2 class="big">You solved the cube!</h2><p>All eight stages, and ${esc(FINAL_CRITIC.name)} too.</p></div>
     ${runStats()}${unlockNote()}
@@ -988,7 +1048,7 @@ const unlockNote = () => ((RUN.fresh || []).length ? `<div class="panel unlock" 
 
 /* ---------- the collection book ---------- */
 function scrBook() {
-  const tabs = [['charms', 'Charms'], ['patterns', 'Patterns'], ['stickers', 'Stickers'], ['tricks', 'Tricks'], ['critics', 'Bosses'], ['stats', 'Stats']];
+  const tabs = [['charms', 'Charms'], ['patterns', 'Patterns'], ['stickers', 'Stickers'], ['tricks', 'Tricks'], ['critics', 'Bosses'], ['medals', 'Medals'], ['style', 'Style'], ['stats', 'Stats']];
   const t = UI.bookTab;
   let body = '';
   if (t === 'charms') {
@@ -1013,6 +1073,21 @@ function scrBook() {
         : '<div class="panel row-item"><span class="tok md unknown" aria-hidden="true">?</span><div class="ri-main"><b class="big">Not found yet</b><small>Look in the shop and in Trick Packs.</small></div></div>')).join('')}</div>
       <div class="label">Skip tokens</div>
       <div class="list">${BYES.map(b => `<div class="panel row-item">${byeTok(b, 'md')}<div class="ri-main"><b class="big">${esc(b.name)}</b><small>${esc(b.text)}</small></div></div>`).join('')}</div>`;
+  } else if (t === 'medals') {
+    const got = MEDALS.filter(m => META.medals[m.id]).length;
+    const when = id => new Date(META.medals[id]).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+    body = `<p class="muted small">${got} of ${MEDALS.length} earned. Some unlock a new look for your cube, mat or cards (see Style).</p>
+      <div class="list">${MEDALS.map(m => {
+        const has = !!META.medals[m.id], u = medalUnlock(m.id);
+        return `<div class="panel row-item${has ? '' : ' locked'}">${medalTok(m, 'md', has)}<div class="ri-main"><b class="big">${esc(m.name)}</b><small>${esc(m.text)}${u ? ` Unlocks ${esc(u)}.` : ''}</small></div><div class="ri-side">${esc(GRADE[m.grade].name)}<small>${has ? esc(when(m.id)) : 'not yet'}</small></div></div>`;
+      }).join('')}</div>`;
+  } else if (t === 'style') {
+    const group = (k, title) => `<div class="label">${title}</div><div class="style-grid">${STYLES[k].map(s => {
+      const open = styleOpen(s), on = SET[k] === s.id;
+      return `<button type="button" class="panel style-opt${on ? ' on' : ''}${open ? '' : ' locked'}" data-act="style" data-k="${k}" data-id="${s.id}" aria-pressed="${on}" ${open ? '' : 'aria-disabled="true"'}>
+        ${stylePreview(k, s)}<b class="big">${esc(s.name)}</b><small>${open ? (on ? 'In use' : 'Tap to use') : esc(`Earn ${MEDAL[s.medal].name}`)}</small></button>`;
+    }).join('')}</div>`;
+    body = `${group('body', 'Cube')}${group('mat', 'Mat')}${group('back', 'Card backs · for packs, dealt face down')}`;
   } else if (t === 'critics') {
     body = `<div class="list">${CRITICS.concat([FINAL_CRITIC]).map(c => {
       const met = META.critics.includes(c.id);
@@ -1022,12 +1097,24 @@ function scrBook() {
     body = `<div class="panel stats"><div class="counts">${cnt('Runs', String(META.runs))}${cnt('Wins', String(META.wins))}${cnt('Best stage', String(META.bestEx))}</div>
       <div class="counts">${cnt('Best play', fmt(META.bestPlay))}${cnt('Twists ever', fmt(META.twists))}${cnt('Charms found', String(CHARMS.filter(c => META.seen.includes(c.id)).length))}</div>
       <div class="counts">${cnt('Tricks done', fmt(META.tricks || 0))}${cnt('Rounds skipped', fmt(META.byes || 0))}${cnt('Pops', fmt(META.pops || 0))}</div>
+      <div class="counts">${cnt('Medals', `${MEDALS.filter(m => META.medals[m.id]).length}/${MEDALS.length}`)}${cnt('Top tier', TIERS[META.tierWins.length ? Math.max(...META.tierWins) : 0].name + (META.tierWins.length ? '' : ' (no wins)'))}${cnt('Daily streak', String(dailyStreak(META.daily.days, dayKey())))}</div>
       ${META.bestPid ? `<p class="muted small center">Best play was a ${esc(PAT[META.bestPid].name)}</p>` : ''}</div>
-      ${META.history.length ? `<div class="label">Recent runs</div><div class="list">${META.history.map(h => `<div class="panel row-item"><span class="hist${h.won ? ' won' : ''}" aria-hidden="true">${h.won ? 'WIN' : h.ex}</span><div class="ri-main"><b class="big">${esc(h.won ? 'Solved the cube' : `Reached stage ${h.ex}`)}</b><small>${esc(CUBE[h.cube] ? CUBE[h.cube].name : '')} · seed ${esc(h.seed)} · best play ${fmt(h.best)}</small></div></div>`).join('')}</div>` : ''}`;
+      ${META.history.length ? `<div class="label">Recent runs</div><div class="list">${META.history.map(h => `<div class="panel row-item"><span class="hist${h.won ? ' won' : ''}" aria-hidden="true">${h.won ? 'WIN' : h.ex}</span><div class="ri-main"><b class="big">${esc(h.won ? 'Solved the cube' : `Reached stage ${h.ex}`)}</b><small>${esc([h.daily ? 'Daily Scramble' : '', CUBE[h.cube] ? CUBE[h.cube].name : '', h.tier ? TIERS[h.tier].name : '', `seed ${h.seed}`, `best play ${fmt(h.best)}`].filter(Boolean).join(' · '))}</small></div></div>`).join('')}</div>` : ''}`;
   }
   return `<div class="page-head"><button type="button" class="icon-btn" data-act="home" aria-label="Back">${icon('left')}</button><h1 class="big">Collection</h1></div>
     <div class="tabs" role="tablist">${tabs.map(([id, l]) => `<button type="button" role="tab" aria-selected="${t === id}" data-act="booktab" data-id="${id}">${l}</button>`).join('')}</div>
     <div class="book-body">${body}</div>`;
+}
+// A little picture of a style: a cube face in that plastic, a patch of that mat, or a card back.
+function stylePreview(k, s) {
+  if (k === 'body') {
+    const cols = [2, 3, 0, 4, 1, 5, 0, 2, 3];
+    const gap = s.id === 'stickerless' ? 0.5 : 2.4, size = 12 - gap;
+    const cells = cols.map((c, i) => `<rect x="${1 + (i % 3) * 12 + gap / 2}" y="${1 + Math.floor(i / 3) * 12 + gap / 2}" width="${size}" height="${size}" rx="1.4" fill="${COLOURS[c].hex}"/>`).join('');
+    return `<svg class="sp-cube" width="44" height="44" viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="4" fill="${s.c}"/>${cells}</svg>`;
+  }
+  if (k === 'mat') return `<span class="sp-mat" style="--c:${s.c}" aria-hidden="true"></span>`;
+  return `<span class="sp-back back-${s.id}" aria-hidden="true"><span class="cback"></span></span>`;
 }
 // A little flat cube for a pretty pattern: its six faces, lit where the pattern is.
 function prettyMini(id) {
@@ -1190,6 +1277,10 @@ function howtoSheet() {
     <h3 class="big">The shop</h3><p>Win a round to earn money: a reward, $1 for each spare play, and $1 interest for every $5 you’ve saved (up to $5). Tap a card to lift it and read it, then buy it. Charms change the rules (they work left to right), tools change stickers on the front face, Algorithms level up a pattern, finger tricks stay with you, packs let you choose one of a few, and each stage has one upgrade that lasts all run.</p>
     <h3 class="big">Skipping a round</h3><p>Round 1 and Round 2 of every stage can be skipped. You miss the round’s reward and the shop after it, but you get its token: a free pack, money, free rerolls, a level up and more. The token shows on the round before you choose.</p>
     <h3 class="big">Bosses and events</h3><p>The third round of every stage is a boss with a rule of its own. ${esc(FINAL_CRITIC.name)} waits at the end. Solve the cube and you can keep going in endless rescrambles. From stage 2, some stages start with something on offer, like a lube sale or a cube meetup: take it or leave it.</p>
+    <h3 class="big">The Daily Scramble</h3><p>One run a day, on a cube picked by the date: the same cubes, shops and bosses all day, and a new one at midnight (Sydney time). Your best run of the day is kept, and playing day after day builds a streak.</p>
+    <h3 class="big">Competition tiers</h3><p>Win a run to open the next tier, from Club to Worlds. Each is harder than the last:</p>
+    <ul>${TIERS.map(t => `<li><b>${esc(t.name)}</b>: ${esc(t.text)}</li>`).join('')}</ul>
+    <h3 class="big">Medals and styles</h3><p>There are ${MEDALS.length} medals to earn, bronze, silver and gold. Some unlock a new look: a white, stickerless, carbon or gold cube, a new mat, or new backs for pack cards. Pick them in Collection, under Style.</p>
   </div>`, { label: 'How to play' });
 }
 function settingsSheet() {
@@ -1265,14 +1356,38 @@ const ACT = {
   home: () => { cancelTool(); go('home'); },
   howto: () => howtoSheet(), book: () => go('book'), settings: () => settingsSheet(), menu: () => menuSheet(),
   pickcube: a => { if (!META.unlocked.includes(a.dataset.id)) { toast(esc(CUBE[a.dataset.id].unlock.text)); sfx('nope'); return; } UI.newCube = a.dataset.id; sfx('tap'); render(); },
+  picktier: a => {
+    const i = +a.dataset.i;
+    if (i > META.tier) { toast(esc(`Win at ${TIERS[i - 1].name} to open ${TIERS[i].name}.`)); sfx('nope'); return; }
+    UI.newTier = i; sfx('tap'); render();
+  },
   startrun: () => {
     if (RUN && !RUN.counted) finishRun(RUN, false);
     const seed = ($('#seed') && $('#seed').value.trim()) || '';
-    RUN = newRun({ cube: UI.newCube, seed: seed || undefined });
+    const tier = Math.min(UI.newTier || 0, META.tier);
+    META.lastTier = tier;
+    RUN = newRun({ cube: UI.newCube, seed: seed || undefined, tier });
     noteRun(RUN);
     UI.screen = 'run';
     sfx('buy');
     render();
+  },
+  daily: () => {
+    const d = dailyInfo();
+    if (d.going) { UI.screen = 'run'; render(); return; }
+    if (RUN && !RUN.counted) finishRun(RUN, false);
+    RUN = newRun(dailyOpts(d.key));
+    noteRun(RUN);
+    UI.screen = 'run';
+    sfx('buy');
+    render();
+    toast(esc(`The Daily Scramble for ${d.label}: the ${CUBE[d.cube].name} cube.`));
+  },
+  style: a => {
+    const k = a.dataset.k, s = STYLES[k] && STYLES[k].find(x => x.id === a.dataset.id);
+    if (!s) return;
+    if (!styleOpen(s)) { toast(esc(`Earn the ${MEDAL[s.medal].name} medal to use this.`)); sfx('nope'); return; }
+    SET[k] = s.id; saveAll(); applyTheme(); sfx('tap'); render();
   },
   start: () => {
     if (!startRound(RUN)) return;
@@ -1337,7 +1452,7 @@ const ACT = {
   noop: () => {},
 };
 // With Full screen on, starting or carrying on a run on a phone hides the browser's bars again.
-const FULL_ACTS = new Set(['continue', 'new', 'startrun', 'start', 'play', 'collect', 'leave', 'keepgoing']);
+const FULL_ACTS = new Set(['continue', 'new', 'startrun', 'daily', 'start', 'play', 'collect', 'leave', 'keepgoing']);
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-act]');
   if (!a || a.closest('#sheet-root')) return;

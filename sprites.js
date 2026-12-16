@@ -10,6 +10,7 @@ const SPR_PAL = {
   3: ['#F04A4F', '#FFB1B3', '#8E1E23', '#2A0A0B'],
   4: ['#B96CFF', '#E8CCFF', '#6A2FA6', '#22103A'],
   gold: ['#FFC93D', '#FFF0B8', '#B07A00', '#2E1F00'],
+  bronze: ['#D08A4E', '#F3C9A0', '#8A4F22', '#2A1406'],
   boss: ['#FF4D4D', '#FFC2C2', '#9A1F1F', '#2A0A0B'],
   tool: ['#FF9A1F', '#FFD9A8', '#A85A00', '#2E1A00'],
   trick: ['#2CD4E0', '#B5F6FA', '#0E7F88', '#06262A'],

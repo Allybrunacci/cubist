@@ -4,11 +4,19 @@
    the moving layer where your finger left it and springs it home, so what you see always ends on the real state. */
 'use strict';
 
-const CUBIES = [];
-for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
-  if (!x && !y && !z) continue;
-  CUBIES.push({ ph: [x, y, z], slots: SLOTS.filter(s => s.p[0] === x && s.p[1] === y && s.p[2] === z).map(s => s.i) });
+// The cubies you can see on a cube of size N (the ones hidden inside are left out), each with its sticker places.
+const CUBIES_BY = {};
+function cubiesFor(N = 3) {
+  if (CUBIES_BY[N]) return CUBIES_BY[N];
+  const g = geom(N), L = g.layers, h = g.h, out = [];
+  for (const x of L) for (const y of L) for (const z of L) {
+    if (Math.abs(x) < h && Math.abs(y) < h && Math.abs(z) < h) continue;
+    out.push({ ph: [x, y, z], slots: g.SLOTS.filter(s => s.p[0] === x && s.p[1] === y && s.p[2] === z).map(s => s.i) });
+  }
+  return (CUBIES_BY[N] = out);
 }
+const CUBIES = cubiesFor(3);
+const stateN = st => st.N || sizeOf(st.cube);
 const AXES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const veq = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
@@ -49,7 +57,8 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 class CubeView {
-  // opts.idle: sway gently while nobody's touching it. opts.showcase: the title screen's cube, which spins on its own.
+  // opts.idle: sway gently while nobody's touching it. opts.practice: the title screen's cube, a real one to twist and
+  // solve; it spins on its own (opts.spinning) until you touch it.
   constructor(canvas, host, opts = {}) {
     this.cv = canvas;
     this.ctx = canvas.getContext('2d');
@@ -64,12 +73,13 @@ class CubeView {
     this.pitch = 20 * Math.PI / 180;
     this.tilt = [0, 0];
     this.spin = 0;
-    this.fling = 0;
+    this.boost = 0;
+    this.spinning = !!opts.practice && !!opts.spinning;
     this.camera();
-    if (opts.showcase) this.bindShowcase(); else this.bind();
+    this.bind();
     this.resize();
     if (window.ResizeObserver) { this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(canvas); }
-    if (opts.idle || opts.showcase) this.startIdle();
+    if (opts.idle || opts.practice) this.startIdle();
   }
   destroy() { if (this.ro) this.ro.disconnect(); cancelAnimationFrame(this.raf); cancelAnimationFrame(this.idleRaf); this.dead = true; }
   // The camera: a three-quarter view, plus a small sway when idle and (on the title) a slow spin.
@@ -91,8 +101,10 @@ class CubeView {
     this.cv.height = Math.round(r.height * this.dpr);
     this.w = this.cv.width; this.h = this.cv.height;
     // Leave room for the turn arrows above and below.
-    const pad = (this.opts.showcase ? 6 : clamp(r.height * 0.12, 20, 46)) * this.dpr;
-    this.s = Math.max(10, Math.min(this.w / 4.75, (this.h - pad * 2) / 4.3));
+    const pad = (this.opts.practice ? 6 : clamp(r.height * 0.12, 20, 46)) * this.dpr;
+    // s3: pixels per cubie on a 3×3. A cube of another size fits the same space, so its cubies are 3/N as big.
+    this.s3 = Math.max(10, Math.min(this.w / 4.75, (this.h - pad * 2) / 4.3));
+    this.s = this.s3 * 3 / (this.N || 3);
     this.cx = this.w / 2;
     this.cy = this.h / 2 - this.s * 0.06;
     this.draw();
@@ -105,7 +117,7 @@ class CubeView {
       if (this.dead) return;
       this.idleRaf = requestAnimationFrame(step);
       if (document.hidden || reducedMotion()) {
-        if (this.tilt[0] || this.tilt[1]) { this.tilt = [0, 0]; this.camera(); this.draw(); }
+        if (this.tilt[0] || this.tilt[1] || (this.opts.practice && this.spin)) { this.tilt = [0, 0]; if (this.opts.practice) this.settleSpin(true); this.camera(); this.draw(); }
         last = now;
         return;
       }
@@ -114,14 +126,29 @@ class CubeView {
       last = now;
       const t = (now - t0) / 1000;
       this.tilt = [Math.sin(t * 0.9) * 0.05, Math.sin(t * 0.63 + 1) * 0.03];
-      if (this.opts.showcase) {
-        if (!this.grab) this.spin += dt * 0.00045 + this.fling * dt / 16;
-        this.fling *= Math.pow(0.93, dt / 16);
+      if (this.opts.practice) {
+        if (this.spinning && !this.ptr) { this.spin += dt * (0.00045 + this.boost); this.boost *= Math.pow(0.95, dt / 16); }
+        else if (this.spin) { this.spin *= Math.pow(0.6, dt / 16); if (Math.abs(this.spin) < 0.002) this.spin = 0; }
       }
       this.camera();
       if (!this.raf) this.draw(now);
     };
     this.idleRaf = requestAnimationFrame(step);
+  }
+  // The practice cube's spin, folded into the way the cube faces you in whole quarter turns, so the picture doesn't
+  // move. What's left eases away (all: goes at once), so a drag twists the way your finger goes.
+  settleSpin(all) {
+    const k = Math.round(this.spin / QUARTER);
+    if (k && this.host.fold) this.host.fold(k);
+    this.spin -= k * QUARTER;
+    if (all) this.spin = 0;
+    this.camera();
+  }
+  // Solved: a quick spin that slows to the gentle one.
+  victorySpin() {
+    if (!this.opts.practice || reducedMotion()) return;
+    this.spinning = true;
+    this.boost = 0.02;
   }
   // from: where the moving part starts, as an angle away from where it ends (the real state). Default: a quarter back.
   // o.dur and o.springy: a quicker, plainer move, for the moves of a finger trick.
@@ -142,10 +169,11 @@ class CubeView {
     this.loop();
   }
   // Twist a layer: with a finger it starts from where the finger let go (phi), and can be more than one quarter.
+  // The host hears which quarter of the gesture each one is (k), and can stop the rest by refusing one.
   commitTwist(axis, layer, dir, phi = 0, n = 1) {
     let turned = 0;
     for (let k = 0; k < n; k++) {
-      const res = this.host.onTwist && this.host.onTwist(axis, layer, dir);
+      const res = this.host.onTwist && this.host.onTwist(axis, layer, dir, k);
       if (!res || !res.ok) break;
       turned += res.dir;
     }
@@ -172,17 +200,26 @@ class CubeView {
     };
     this.raf = requestAnimationFrame(tick);
   }
+  // A cube of another size: same space on screen, so smaller or bigger cubies.
+  sizeTo(N) {
+    if (this.N === N) return;
+    this.N = N;
+    if (this.s3) this.s = this.s3 * 3 / N;
+  }
   draw(now = performance.now()) {
     const st = this.host.state();
     const ctx = this.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.w, this.h);
     if (!st) return;
+    const N = stateN(st);
+    this.sizeTo(N);
     // a soft shadow on the mat
     if (this.shadow) {
       ctx.save();
       ctx.fillStyle = this.shadow;
-      ctx.beginPath(); ctx.ellipse(this.cx, this.cy + this.s * 2.25, this.s * 1.8, this.s * 0.24, 0, 0, Math.PI * 2); ctx.fill();
+      const s3 = this.s3 || this.s;
+      ctx.beginPath(); ctx.ellipse(this.cx, this.cy + s3 * 2.25, s3 * 1.8, s3 * 0.24, 0, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
     // What's moving: a finger dragging, or a twist or turn springing home.
@@ -205,7 +242,7 @@ class CubeView {
       if (t >= 1) this.spinAnim = null;
     }
     const bob = pop && !reducedMotion() ? Math.sin(now / 420) * 0.06 : 0;
-    const items = CUBIES.map(cub => {
+    const items = cubiesFor(N).map(cub => {
       const pv = matVec(M, cub.ph);
       if (popSet && cub.slots.some(s => popSet.has(s))) {
         // out from its place, and towards you, so it's never hidden behind the cube
@@ -227,8 +264,9 @@ class CubeView {
       const zAxis = this.C[6 + mov.axis];
       items.sort((p, q) => (p.slab * zAxis - q.slab * zAxis) || p.depth - q.depth);
     } else items.sort((p, q) => p.depth - q.depth);
-    const front = new Set(viewFace(M, 'F'));
-    const frontList = viewFace(M, 'F');
+    const frontList = viewFace(M, 'F', N);
+    const front = new Set(frontList);
+    this.G = geom(N);
     this.body = typeof bodyStyle === 'function' ? bodyStyle() : { id: 'black', c: '#111111' };
     this.peelT = this.peel ? clamp((now - this.peel.t0) / this.peel.dur, 0, 1) : null;
     for (const it of items) this.drawCubie(it, st, M, front, frontList);
@@ -241,10 +279,11 @@ class CubeView {
     for (const n0 of AXES) {
       const n = rTurn(rSpin(n0));
       if (this.cam(n)[2] <= 0.002) continue;
-      const slot = it.cub.slots.find(si => veq(matVec(M, SLOTS[si].n), n0));
+      const SL = this.G.SLOTS;
+      const slot = it.cub.slots.find(si => veq(matVec(M, SL[si].n), n0));
       // the face's own right and down, so symbols sit upright as on a real cube
       let right, up;
-      if (slot != null) { const d = FACE_DEF[SLOTS[slot].f]; right = matVec(M, d.r); up = matVec(M, d.u); }
+      if (slot != null) { const d = FACE_DEF[SL[slot].f]; right = matVec(M, d.r); up = matVec(M, d.u); }
       else { const others = [0, 1, 2].filter(k => n0[k] === 0); right = [0, 0, 0]; right[others[0]] = 1; up = cross(n0, right); }
       right = rTurn(rSpin(right)); up = rTurn(rSpin(up));
       const h = rSpin([n0[0] * 0.5, n0[1] * 0.5, n0[2] * 0.5]);
@@ -417,7 +456,8 @@ class CubeView {
     if (!st) return [];
     const M = st.orient;
     const out = [];
-    for (const s of SLOTS) {
+    this.sizeTo(stateN(st));
+    for (const s of geom(stateN(st)).SLOTS) {
       const n = matVec(M, s.n);
       if (this.cam(n)[2] <= 0.05) continue;
       const pv = matVec(M, s.p);
@@ -443,8 +483,11 @@ class CubeView {
   cellPoint(cell) {
     const st = this.host.state();
     if (!st) return null;
-    const slot = viewFace(st.orient, 'F')[cell];
-    const s = SLOTS[slot], M = st.orient;
+    const N = stateN(st);
+    this.sizeTo(N);
+    const slot = viewFace(st.orient, 'F', N)[cell];
+    const s = geom(N).SLOTS[slot], M = st.orient;
+    if (!s) return null;
     const pv = matVec(M, s.p), n = matVec(M, s.n);
     const p = this.pt([0, 1, 2].map(k => pv[k] + 0.5 * n[k]));
     const r = this.cv.getBoundingClientRect();
@@ -455,6 +498,7 @@ class CubeView {
     const cv = this.cv;
     cv.addEventListener('pointerdown', e => {
       if (this.ptr) return;
+      if (this.opts.practice) { this.spinning = false; this.boost = 0; this.settleSpin(false); }
       const r = cv.getBoundingClientRect();
       const now = performance.now();
       this.ptr = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: now, hit: this.hitAt(e.clientX - r.left, e.clientY - r.top), mode: null, hist: [[now, e.clientX, e.clientY]] };
@@ -470,6 +514,7 @@ class CubeView {
       if (!p.mode) {
         if (Math.hypot(dx, dy) < 10) return;
         if (this.host.dragOk && !this.host.dragOk()) { p.mode = 'none'; if (this.host.refuse) this.host.refuse(); return; }
+        if (this.spin) { this.spin = 0; this.camera(); }
         p.mode = p.hit ? this.grabLayer(p, dx, dy) : this.grabCube(p, dx, dy);
         this.anim = null;
       }
@@ -516,7 +561,7 @@ class CubeView {
     p.axis = across ? 1 : 0;
     p.u = across ? [1, 0] : [0, 1];
     p.sign = 1;
-    p.lq = (this.s / this.dpr) * 3;
+    p.lq = ((this.s3 || this.s) / this.dpr) * 3;
     return 'cube';
   }
   follow(p, dx, dy) {
@@ -553,23 +598,6 @@ class CubeView {
       this.commitTwist(p.axis, p.layer, Math.sign(q), live.ang, Math.abs(q));
     } else this.commitTurn(p.axis, q, live.ang);
   }
-  // The title screen's cube: drag it round, give it a spin.
-  bindShowcase() {
-    const cv = this.cv;
-    let g = null;
-    cv.addEventListener('pointerdown', e => { g = { x: e.clientX, t: performance.now(), v: 0 }; this.grab = true; this.fling = 0; try { cv.setPointerCapture(e.pointerId); } catch (err) { /* fine */ } });
-    cv.addEventListener('pointermove', e => {
-      if (!g) return;
-      const now = performance.now(), dx = e.clientX - g.x;
-      g.v = dx / Math.max(1, now - g.t); g.x = e.clientX; g.t = now;
-      this.spin += dx * 0.012;
-      this.camera();
-      this.draw();
-    });
-    const up = () => { if (g) this.fling = clamp(g.v * 0.012 * 16, -0.25, 0.25); g = null; this.grab = false; };
-    cv.addEventListener('pointerup', up);
-    cv.addEventListener('pointercancel', up);
-  }
 }
 
 // The cube laid flat, as you're holding it: top above the front, left, front, right and back across, bottom below.
@@ -580,16 +608,17 @@ function drawNet(canvas, st, cssW, cssH, opts = {}) {
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
-  const cs = Math.floor(Math.min(cssW / 12, cssH / 9));
-  const ox = (cssW - cs * 12) / 2, oy = (cssH - cs * 9) / 2;
+  const N = stateN(st);
+  const cs = Math.max(1, Math.floor(Math.min(cssW / (4 * N), cssH / (3 * N))));
+  const ox = (cssW - cs * 4 * N) / 2, oy = (cssH - cs * 3 * N) / 2;
   for (const f of FACES) {
     const [fx, fy] = NET_POS[f];
-    const slots = viewFace(st.orient, f);
+    const slots = viewFace(st.orient, f, N);
     const hidden = st.mystic && f !== 'F';
     slots.forEach((slot, i) => {
       const id = st.cube[slot];
       const s = id == null ? null : st.coll[id];
-      const x = ox + (fx * 3 + (i % 3)) * cs, y = oy + (fy * 3 + Math.floor(i / 3)) * cs;
+      const x = ox + (fx * N + (i % N)) * cs, y = oy + (fy * N + Math.floor(i / N)) * cs;
       ctx.fillStyle = '#0B0D10';
       ctx.fillRect(x, y, cs, cs);
       let ci = s ? s.c : 0;
@@ -608,13 +637,13 @@ function drawNet(canvas, st, cssW, cssH, opts = {}) {
         if (s.k !== 'plain') { ctx.fillStyle = s.k === 'gold' ? '#E7B43A' : s.k === 'glass' ? '#FFFFFF' : s.k === 'lucky' ? '#2F7A4F' : '#3D3550'; ctx.beginPath(); ctx.arc(x + cs * 0.78, y + cs * 0.78, cs * 0.13, 0, 7); ctx.fill(); }
       }
     });
-    if (f === 'F') { ctx.strokeStyle = '#FFD400'; ctx.lineWidth = Math.max(1.5, cs * 0.12); ctx.strokeRect(ox + fx * 3 * cs, oy + fy * 3 * cs, cs * 3, cs * 3); }
+    if (f === 'F') { ctx.strokeStyle = '#FFD400'; ctx.lineWidth = Math.max(1.5, cs * 0.12); ctx.strokeRect(ox + fx * N * cs, oy + fy * N * cs, cs * N, cs * N); }
     if (opts.labels) {
       const label = { U: 'Top', L: 'Left', F: 'Front', R: 'Right', B: 'Back', D: 'Bottom' }[f];
-      const fs = Math.max(10, Math.round(cs * 0.4));
+      const fs = Math.max(10, Math.round(cs * N * 0.13));
       ctx.font = `700 ${fs}px system-ui, sans-serif`;
       const tw = ctx.measureText(label).width;
-      const lx = ox + fx * 3 * cs + 3, ly = oy + fy * 3 * cs + 3;
+      const lx = ox + fx * N * cs + 3, ly = oy + fy * N * cs + 3;
       ctx.fillStyle = 'rgba(11,13,16,.78)';
       roundRect(ctx, lx, ly, tw + 10, fs + 6, 5); ctx.fill();
       ctx.fillStyle = '#FFFFFF'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';

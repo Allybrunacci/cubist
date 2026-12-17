@@ -46,11 +46,41 @@ const PATTERNS = [
   { id: 'twolines', name: 'Two lines', pts: 60, mult: 4, lp: 30, lm: 3, cells: [0, 1, 2, 6, 7, 8], text: 'Two separate rows, or two columns, each one colour (any colours).' },
   { id: 'cross', name: 'Cross', pts: 70, mult: 5, lp: 35, lm: 3, cells: [1, 3, 4, 5, 7], text: 'The centre and the four edges, one colour.' },
   { id: 'x', name: 'X', pts: 70, mult: 5, lp: 35, lm: 3, cells: [0, 2, 4, 6, 8], text: 'The centre and the four corners, one colour.' },
-  { id: 'checker', name: 'Checkerboard', pts: 100, mult: 7, lp: 40, lm: 4, cells: [0, 1, 2, 3, 4, 5, 6, 7, 8], two: true, text: 'An X in one colour and the edges in another.' },
+  { id: 'checker', name: 'Checkerboard', pts: 100, mult: 7, lp: 40, lm: 4, cells: [0, 2, 4, 6, 8], two: [1, 3, 5, 7], text: 'An X in one colour and the edges in another.' },
   { id: 'ring', name: 'Ring', pts: 120, mult: 8, lp: 50, lm: 4, cells: [0, 1, 2, 3, 5, 6, 7, 8], text: 'All eight around the centre, one colour.' },
   { id: 'full', name: 'Full face', pts: 200, mult: 12, lp: 60, lm: 5, cells: [0, 1, 2, 3, 4, 5, 6, 7, 8], text: 'All nine one colour.' },
 ];
-const PAT = Object.fromEntries(PATTERNS.map((p, i) => [p.id, Object.assign(p, { rank: i })]));
+// The Pocket cube's 2×2 faces (cells 0 1 / 2 3) and the Big cube's 4×4 faces have patterns of their own. Each has a
+// family: the 3×3 pattern it counts as for charms (a Pocket Diagonal is a Line, a Big Core is a Cross, and so on).
+const PATTERNS2 = [
+  { id: 'p2single', fam: 'single', name: 'Single', pts: 5, mult: 1, lp: 10, lm: 1, cells: [0], text: 'One sticker on its own.' },
+  { id: 'p2pair', fam: 'pair', name: 'Pair', pts: 15, mult: 2, lp: 15, lm: 1, cells: [0, 1], text: 'Two of a colour side by side.' },
+  { id: 'p2diag', fam: 'line', name: 'Diagonal', pts: 25, mult: 3, lp: 20, lm: 2, cells: [0, 3], text: 'Two of a colour corner to corner.' },
+  { id: 'p2four', fam: 'rainbow', name: 'Four Colours', pts: 40, mult: 3, lp: 20, lm: 2, cells: [0, 1, 2, 3], text: 'Four different colours.' },
+  { id: 'p2three', fam: 'three', name: 'Three of a Kind', pts: 45, mult: 4, lp: 25, lm: 2, cells: [0, 1, 2], text: 'Three of one colour.' },
+  { id: 'p2twopair', fam: 'twolines', name: 'Two Pairs', pts: 60, mult: 5, lp: 30, lm: 3, cells: [0, 1], two: [2, 3], text: 'Both rows, or both columns, each one colour (two colours).' },
+  { id: 'p2checker', fam: 'checker', name: 'Checkerboard', pts: 80, mult: 6, lp: 35, lm: 3, cells: [0, 3], two: [1, 2], text: 'One colour on each diagonal (two colours).' },
+  { id: 'p2full', fam: 'full', name: 'Full face', pts: 140, mult: 9, lp: 50, lm: 4, cells: [0, 1, 2, 3], text: 'All four one colour.' },
+];
+const PATTERNS4 = [
+  { id: 'p4single', fam: 'single', name: 'Single', pts: 5, mult: 1, lp: 10, lm: 1, cells: [5], text: 'One sticker on its own.' },
+  { id: 'p4pair', fam: 'pair', name: 'Pair', pts: 10, mult: 2, lp: 15, lm: 1, cells: [5, 6], text: 'Two of a colour side by side.' },
+  { id: 'p4rainbow', fam: 'rainbow', name: 'Rainbow', pts: 30, mult: 2, lp: 20, lm: 2, cells: [0, 1, 2, 5, 6, 7], text: 'All six colours on the face.' },
+  { id: 'p4line', fam: 'line', name: 'Line', pts: 40, mult: 3, lp: 20, lm: 2, cells: [4, 5, 6, 7], text: 'A whole row, column or diagonal, one colour.' },
+  { id: 'p4block', fam: 'block', name: 'Block', pts: 40, mult: 3, lp: 25, lm: 2, cells: [0, 1, 4, 5], text: 'A 2×2 square of one colour.' },
+  { id: 'p4corners', fam: 'corners', name: 'Corners', pts: 50, mult: 4, lp: 25, lm: 2, cells: [0, 3, 12, 15], text: 'All four corners one colour.' },
+  { id: 'p4core', fam: 'cross', name: 'Core', pts: 70, mult: 5, lp: 35, lm: 3, cells: [5, 6, 9, 10], text: 'The middle four, one colour.' },
+  { id: 'p4twolines', fam: 'twolines', name: 'Two lines', pts: 80, mult: 5, lp: 30, lm: 3, cells: [0, 1, 2, 3, 12, 13, 14, 15], text: 'Two whole rows, or two columns, each one colour (any colours).' },
+  { id: 'p4bigblock', fam: 'x', name: 'Big Block', pts: 110, mult: 7, lp: 40, lm: 3, cells: [0, 1, 2, 4, 5, 6, 8, 9, 10], text: 'A 3×3 square of one colour.' },
+  { id: 'p4ring', fam: 'ring', name: 'Ring', pts: 150, mult: 9, lp: 50, lm: 4, cells: [0, 1, 2, 3, 4, 7, 8, 11, 12, 13, 14, 15], text: 'All twelve round the edge, one colour.' },
+  { id: 'p4checker', fam: 'checker', name: 'Checkerboard', pts: 170, mult: 10, lp: 50, lm: 4, cells: [0, 2, 5, 7, 8, 10, 13, 15], two: [1, 3, 4, 6, 9, 11, 12, 14], text: 'Two colours in a checkerboard.' },
+  { id: 'p4full', fam: 'full', name: 'Full face', pts: 300, mult: 15, lp: 80, lm: 6, cells: Array.from({ length: 16 }, (_, i) => i), text: 'All sixteen one colour.' },
+];
+const PATTERNS_BY_N = { 2: PATTERNS2, 3: PATTERNS, 4: PATTERNS4 };
+const patternsFor = N => PATTERNS_BY_N[N] || PATTERNS;
+for (const [n, list] of Object.entries(PATTERNS_BY_N)) list.forEach((p, i) => Object.assign(p, { rank: i, n: +n, fam: p.fam || p.id }));
+const PAT = Object.fromEntries(PATTERNS.concat(PATTERNS2, PATTERNS4).map(p => [p.id, p]));
+const famOf = pid => (PAT[pid] ? PAT[pid].fam : pid);
 const BIG_PATTERNS = ['cross', 'x', 'checker', 'ring', 'full'];
 
 /* ---------- charms ----------
@@ -65,7 +95,7 @@ const BIG_PATTERNS = ['cross', 'x', 'checker', 'ring', 'full'];
    Copiers (Copycat, Knock-off) copy sticker, retrig, held, play and roundEnd. */
 const R = { C: 1, U: 2, R: 3, L: 4 };
 const RARITY = { 1: 'Common', 2: 'Uncommon', 3: 'Rare', 4: 'Legendary' };
-const patBonus = (id, pid, n, kind = 'm') => (x) => { if (x.pid === pid) (kind === 'm' ? x.mul(n) : x.xm(n)); };
+const patBonus = (id, pid, n, kind = 'm') => (x) => { if (famOf(x.pid) === pid) (kind === 'm' ? x.mul(n) : x.xm(n)); };
 const colourCharm = (ci) => ({ sticker: (x, ch, s) => { if (x.isColour(s, ci)) x.mul(3); } });
 
 const CHARMS = [
@@ -84,8 +114,8 @@ const CHARMS = [
   Object.assign({ id: 'cloudnine', name: 'Cloud Nine', spr: 'cloud', rarity: R.C, cost: 5, text: 'White stickers give +3 mult when they score.' }, colourCharm(3)),
   Object.assign({ id: 'hightide', name: 'High Tide', spr: 'wave', rarity: R.C, cost: 5, text: 'Blue stickers give +3 mult when they score.' }, colourCharm(4)),
   Object.assign({ id: 'berry', name: 'Orange Grove', spr: 'orange', rarity: R.C, cost: 5, text: 'Orange stickers give +3 mult when they score.' }, colourCharm(5)),
-  { id: 'cornerstone', name: 'Corner Cutting', spr: 'cornerburst', rarity: R.C, cost: 4, text: 'Corner stickers give +4 mult when they score.', sticker: (x, ch, s, cell) => { if (CORNER_CELLS.includes(cell)) x.mul(4); } },
-  { id: 'edging', name: 'Edge Pairing', spr: 'jigsaw', rarity: R.C, cost: 4, text: 'Edge stickers give +20 points when they score.', sticker: (x, ch, s, cell) => { if (EDGE_CELLS.includes(cell)) x.pts(20); } },
+  { id: 'cornerstone', name: 'Corner Cutting', spr: 'cornerburst', rarity: R.C, cost: 4, text: 'Corner stickers give +4 mult when they score.', sticker: (x, ch, s, cell) => { if (x.cellsOf.corners.includes(cell)) x.mul(4); } },
+  { id: 'edging', name: 'Edge Pairing', spr: 'jigsaw', rarity: R.C, cost: 4, sizes: [3, 4], text: 'Edge stickers give +20 points when they score.', sticker: (x, ch, s, cell) => { if (x.cellsOf.edges.includes(cell)) x.pts(20); } },
   { id: 'halfmeasure', name: 'Half Measure', spr: 'halfheart', rarity: R.C, cost: 4, text: '+20 mult if 3 or fewer stickers score.', play: x => { if (x.n <= 3) x.mul(20); } },
   { id: 'firstimpression', name: 'First Impression', spr: 'tophat', rarity: R.C, cost: 4, text: '+20 mult on your first play of each round.', play: x => { if (x.firstPlay) x.mul(20); } },
   { id: 'eye', name: 'Eye for Detail', spr: 'magnify', rarity: R.C, cost: 4, text: '+10 mult if a special sticker scores.', play: x => { if (x.scoring.some(s => x.special(s))) x.mul(10); } },
@@ -98,7 +128,7 @@ const CHARMS = [
     play: (x, ch) => x.pts(ch.st.p), after: (r, ch) => { ch.st.p -= 5; if (ch.st.p <= 0) ch.gone = true; } },
   { id: 'wetpaint', name: 'Fresh Lube', spr: 'drop', rarity: R.C, cost: 5, text: '+20 mult, 4 less after every round. Wears off at 0.', init: () => ({ m: 20 }), val: ch => `+${ch.st.m} mult`,
     play: (x, ch) => x.mul(ch.st.m), roundEnd: (r, ch) => { ch.st.m -= 4; if (ch.st.m <= 0) ch.gone = true; return 0; }, noCopyEnd: true },
-  { id: 'patron', name: 'Sponsor', spr: 'briefcase', rarity: R.C, cost: 4, text: 'Earn $2 whenever you play a Line.', play: x => { if (x.pid === 'line') x.cash(2); } },
+  { id: 'patron', name: 'Sponsor', spr: 'briefcase', rarity: R.C, cost: 4, text: 'Earn $2 whenever you play a Line.', play: x => { if (famOf(x.pid) === 'line') x.cash(2); } },
   { id: 'fanclub', name: 'Fan Club', spr: 'megaphone', rarity: R.C, cost: 4, text: '+15 mult in boss rounds.', play: x => { if (x.criticRound) x.mul(15); } },
   { id: 'toolbelt', name: 'Tool Belt', spr: 'toolbox', rarity: R.C, cost: 4, text: '+1 tool slot.', mods: { toolSlots: 1 } },
   { id: 'safetyglass', name: 'Safety Glass', spr: 'goggles', rarity: R.C, cost: 4, text: 'Glass stickers never shatter.', flag: 'safetyglass' },
@@ -112,21 +142,21 @@ const CHARMS = [
   { id: 'speedcuber', name: 'Speedcuber', spr: 'stopwatch', rarity: R.U, cost: 6, text: '+1 mult for every twist you haven’t used this round.', play: x => { if (x.twistsLeft > 0) x.mul(x.twistsLeft); } },
   { id: 'godsnumber', name: 'God’s Number', spr: 'd20', rarity: R.U, cost: 6, text: '+1 mult for every twist you’ve used this round, up to 20.', play: x => { const n = Math.min(20, x.twistsUsed); if (n) x.mul(n); } },
   { id: 'smudge', name: 'Two-Tone', spr: 'yinyang', rarity: R.U, cost: 6, text: 'Red and orange count as one colour, and so do blue and green.', flag: 'smudge' },
-  { id: 'centrepiece', name: 'Centre Cap', spr: 'bullseye', rarity: R.U, cost: 6, text: '×1.5 mult when the centre sticker scores.', sticker: (x, ch, s, cell) => { if (cell === CENTRE_CELL) x.xm(1.5); } },
+  { id: 'centrepiece', name: 'Centre Cap', spr: 'bullseye', rarity: R.U, cost: 6, sizes: [3, 4], text: '×1.5 mult when a centre sticker scores.', sticker: (x, ch, s, cell) => { if (x.cellsOf.centres.includes(cell)) x.xm(1.5); } },
   { id: 'gallerywall', name: 'Collection Shelf', spr: 'shelf', rarity: R.U, cost: 6, text: '+4 mult for each different pattern you’ve played this round, this one too.', play: x => x.mul(4 * x.patternsThisRound) },
   { id: 'stilllife', name: 'Inspection Time', spr: 'inspect', rarity: R.U, cost: 6, text: '×3 mult if you play without twisting since your last play.', play: x => { if (!x.twistedSinceLast) x.xm(3); } },
   { id: 'prism', name: 'Prism', spr: 'prism', rarity: R.U, cost: 6, text: 'Rainbows score ×3 mult.', play: patBonus('prism', 'rainbow', 3, 'x') },
   { id: 'chessmaster', name: 'Chessmaster', spr: 'knight', rarity: R.U, cost: 6, text: 'Checkerboards score ×3 mult.', play: patBonus('chessmaster', 'checker', 3, 'x') },
   { id: 'halo', name: 'Halo', spr: 'halo', rarity: R.U, cost: 6, text: 'Rings score ×3 mult.', play: patBonus('halo', 'ring', 3, 'x') },
-  { id: 'italic', name: 'Slant', spr: 'cursor', rarity: R.U, cost: 5, text: 'Diagonal Lines score ×2 mult.', play: x => { if (x.pid === 'line' && x.diagonal) x.xm(2); } },
+  { id: 'italic', name: 'Slant', spr: 'cursor', rarity: R.U, cost: 5, text: 'Diagonal Lines score ×2 mult.', play: x => { if (famOf(x.pid) === 'line' && x.diagonal) x.xm(2); } },
   { id: 'splash', name: 'Everything Counts', spr: 'abacus', rarity: R.U, cost: 6, text: 'Every sticker on the face scores, not just the pattern.', flag: 'splash' },
-  { id: 'wristbrace', name: 'Wrist Brace', spr: 'fist', rarity: R.U, cost: 6, text: 'Twisting a middle row or column is free.', flag: 'wristbrace' },
+  { id: 'wristbrace', name: 'Wrist Brace', spr: 'fist', rarity: R.U, cost: 6, sizes: [3, 4], text: 'Twisting a middle row or column is free.', flag: 'wristbrace' },
   { id: 'springclean', name: 'Spring Clean', spr: 'broom', rarity: R.U, cost: 6, text: 'Get 2 twists back every time you play.', after: r => { r.round.twistsUsed = Math.max(0, r.round.twistsUsed - 2); } },
   { id: 'nightowl', name: 'Night Owl', spr: 'owl', rarity: R.U, cost: 6, text: '+1 play every round, but 4 fewer twists.', mods: { plays: 1, twists: -4 } },
   { id: 'apprentice', name: 'Grinding', spr: 'weights', rarity: R.U, cost: 6, text: 'Gains +3 mult every time you play a Cross, X, Checkerboard, Ring or Full face.', init: () => ({ m: 0 }), val: ch => `+${ch.st.m} mult`,
-    play: (x, ch) => { if (ch.st.m) x.mul(ch.st.m); }, after: (r, ch, res) => { if (BIG_PATTERNS.includes(res.pid)) ch.st.m += 3; } },
+    play: (x, ch) => { if (ch.st.m) x.mul(ch.st.m); }, after: (r, ch, res) => { if (BIG_PATTERNS.includes(famOf(res.pid))) ch.st.m += 3; } },
   { id: 'snowball', name: 'Snowball', spr: 'snowman', rarity: R.U, cost: 6, text: 'Gains +10 points every play. Melts back to 0 if you play a Single.', init: () => ({ p: 0 }), val: ch => `+${ch.st.p} points`,
-    play: (x, ch) => { if (ch.st.p) x.pts(ch.st.p); }, after: (r, ch, res) => { ch.st.p = res.pid === 'single' ? 0 : ch.st.p + 10; } },
+    play: (x, ch) => { if (ch.st.p) x.pts(ch.st.p); }, after: (r, ch, res) => { ch.st.p = famOf(res.pid) === 'single' ? 0 : ch.st.p + 10; } },
   { id: 'encore', name: 'Encore', spr: 'return', rarity: R.U, cost: 6, text: 'The first sticker to score scores twice more.', retrig: (x, ch, s, cell, i) => (i === 0 ? 2 : 0) },
   { id: 'reverb', name: 'Reverb', spr: 'speaker', rarity: R.U, cost: 6, text: 'Echo stickers score three times instead of twice.', retrig: (x, ch, s) => (x.kind(s) === 'echo' ? 1 : 0) },
   { id: 'goldsmith', name: 'Goldsmith', spr: 'anvil', rarity: R.U, cost: 6, text: 'Gold stickers also give ×1.5 mult when they score.', sticker: (x, ch, s) => { if (x.kind(s) === 'gold') x.xm(1.5); } },
@@ -145,17 +175,17 @@ const CHARMS = [
   { id: 'moreismore', name: 'More is More', spr: 'rocket', rarity: R.U, cost: 6, text: '×2 mult if 8 or more stickers score.', play: x => { if (x.n >= 8) x.xm(2); } },
   { id: 'shimmer', name: 'Shimmer', spr: 'star', rarity: R.U, cost: 6, text: 'Each gold sticker on the other five faces gives +3 mult.', held: x => { const n = x.others.filter(s => x.kind(s) === 'gold').length; if (n) x.mul(3 * n); } },
   { id: 'nightwatch', name: 'Night Light', spr: 'flashlight', rarity: R.U, cost: 6, text: '+3 mult for every stone sticker on the cube.', held: x => { const n = x.all.filter(s => x.kind(s) === 'stone').length; if (n) x.mul(3 * n); } },
-  { id: 'midas', name: 'Midas', spr: 'crown', rarity: R.U, cost: 6, text: 'When the centre sticker scores, it turns gold for good.', after: (r, ch, res, api) => { if (res.cells.includes(CENTRE_CELL)) api.goldCentre(); } },
+  { id: 'midas', name: 'Midas', spr: 'crown', rarity: R.U, cost: 6, sizes: [3, 4], text: 'When a centre sticker scores, it turns gold for good.', after: (r, ch, res, api) => { if (res.centreHit) api.goldCentre(); } },
   { id: 'auction', name: 'Auction House', spr: 'auction', rarity: R.U, cost: 6, text: 'Charms sell for their full price.', flag: 'auction' },
   { id: 'rollingstone', name: 'Rolling Stone', spr: 'stonewheel', rarity: R.U, cost: 6, text: 'Gains +15 points every time a stone sticker scores.', init: () => ({ p: 0 }), val: ch => `+${ch.st.p} points`,
     play: (x, ch) => { if (ch.st.p) x.pts(ch.st.p); }, after: (r, ch, res) => { ch.st.p += 15 * res.stones; } },
-  { id: 'cleanlines', name: 'Lean Cube', spr: 'feather', rarity: R.U, cost: 6, text: '+2 mult for every sticker fewer than 72 in your collection.', play: x => { const n = 72 - x.collectionSize; if (n > 0) x.mul(2 * n); } },
+  { id: 'cleanlines', name: 'Lean Cube', spr: 'feather', rarity: R.U, cost: 6, text: '+2 mult for every sticker fewer than your cube started with.', play: x => { const n = x.collectionBase - x.collectionSize; if (n > 0) x.mul(2 * n); } },
   { id: 'trickster', name: 'Trickster', spr: 'magichat', rarity: R.U, cost: 6, text: '+5 mult for every finger trick you’ve done this round.', play: x => { if (x.tricksDone) x.mul(5 * x.tricksDone); } },
   { id: 'byeweek', name: 'Bye Week', spr: 'calendar', rarity: R.U, cost: 6, text: 'Gains +6 mult every time you skip a round.', init: () => ({ m: 0 }), val: ch => `+${ch.st.m} mult`,
     play: (x, ch) => { if (ch.st.m) x.mul(ch.st.m); }, bye: (r, ch) => { ch.st.m += 6; } },
   { id: 'detailer', name: 'Detailer', spr: 'spray', rarity: R.U, cost: 6, text: 'Stickers with a finish give +4 mult when they score.', sticker: (x, ch, s) => { if (x.finish(s)) x.mul(4); } },
   { id: 'glowup', name: 'Glow Up', spr: 'glowhands', rarity: R.U, cost: 6, text: 'When a round starts, a random sticker on the front face gets a random finish for good.', roundStart: (r, ch, api) => api.finishOnFront() },
-  { id: 'centrestage', name: 'Centre Stage', spr: 'eyetarget', rarity: R.U, cost: 6, text: '+4 mult for every centre sticker on the cube that matches the front centre’s colour.', held: x => { if (x.centreMatches) x.mul(4 * x.centreMatches); } },
+  { id: 'centrestage', name: 'Centre Stage', spr: 'eyetarget', rarity: R.U, cost: 6, sizes: [3], text: '+4 mult for every centre sticker on the cube that matches the front centre’s colour.', held: x => { if (x.centreMatches) x.mul(4 * x.centreMatches); } },
   // ----- rare -----
   { id: 'mosaic', name: 'Multi-Solve', spr: 'cubes', rarity: R.R, cost: 8, text: 'Every different pattern on the face scores, not just the best one.', flag: 'mosaic' },
   { id: 'kintsugi', name: 'Glass Shards', spr: 'shards', rarity: R.R, cost: 8, text: 'Gains ×0.5 mult every time a glass sticker shatters.', init: () => ({ x: 1 }), val: ch => `×${fmtX(ch.st.x)} mult`,
@@ -168,7 +198,7 @@ const CHARMS = [
   { id: 'forgery', name: 'Knock-off', spr: 'mask', rarity: R.R, cost: 8, text: 'Copies what your leftmost charm does.', copy: 'left' },
   { id: 'thickskin', name: 'Thick Skin', spr: 'rhino', rarity: R.R, cost: 8, text: 'Bosses’ rules don’t apply.', flag: 'thickskin' },
   { id: 'curator', name: 'Cube Collector', spr: 'chest', rarity: R.R, cost: 8, text: '×2 mult for every Full face on the other five faces.', held: x => { for (let i = 0; i < x.fullOther; i++) x.xm(2); } },
-  { id: 'reflection', name: 'Reflection', spr: 'reflect', rarity: R.R, cost: 8, text: '×3 mult if the back face makes the same pattern.', play: x => { if (x.pid !== 'single' && x.backPids.includes(x.pid)) x.xm(3); } },
+  { id: 'reflection', name: 'Reflection', spr: 'reflect', rarity: R.R, cost: 8, text: '×3 mult if the back face makes the same pattern.', play: x => { if (famOf(x.pid) !== 'single' && x.backPids.includes(x.pid)) x.xm(3); } },
   { id: 'patina', name: 'Broken In', spr: 'shoe', rarity: R.R, cost: 8, text: 'Gains ×0.15 mult for every round you win.', init: () => ({ x: 1 }), val: ch => `×${fmtX(ch.st.x)} mult`,
     play: (x, ch) => { if (ch.st.x > 1) x.xm(ch.st.x); }, roundEnd: (r, ch) => { ch.st.x = Math.round((ch.st.x + 0.15) * 100) / 100; return 0; }, noCopyEnd: true },
   { id: 'masterpiece', name: 'Full Solve', spr: 'podium', rarity: R.R, cost: 8, text: 'Full faces score ×4 mult.', play: patBonus('masterpiece', 'full', 4, 'x') },
@@ -208,9 +238,11 @@ const TOOLS = [
 const TOOL = Object.fromEntries(TOOLS.map(t => [t.id, t]));
 
 // Algorithms level up a pattern. (Called studies in the code, so saved runs still load.) Each is named after a real
-// speedcubing algorithm, just for fun.
-const ALG_NAMES = { single: 'Sune', pair: 'Anti-Sune', rainbow: 'Niklas', line: 'T-Perm', block: 'J-Perm', corners: 'A-Perm', twolines: 'U-Perm', cross: 'H-Perm', x: 'Z-Perm', checker: 'E-Perm', ring: 'N-Perm', full: 'Y-Perm' };
-const STUDIES = PATTERNS.map(p => ({ id: 'study_' + p.id, pid: p.id, name: ALG_NAMES[p.id], spr: 'alg:' + p.id, cost: 3, text: `Level up ${p.name}: +${p.lp} points and +${p.lm} mult.` }));
+// speedcubing algorithm or method, just for fun.
+const ALG_NAMES = { single: 'Sune', pair: 'Anti-Sune', rainbow: 'Niklas', line: 'T-Perm', block: 'J-Perm', corners: 'A-Perm', twolines: 'U-Perm', cross: 'H-Perm', x: 'Z-Perm', checker: 'E-Perm', ring: 'N-Perm', full: 'Y-Perm',
+  p2single: 'LBL', p2pair: 'Ortega', p2diag: 'Guimond', p2four: 'CLL', p2three: 'TCLL', p2twopair: 'EG-1', p2checker: 'EG-2', p2full: 'PBL',
+  p4single: 'Redux', p4pair: 'Yau', p4rainbow: 'Hoya', p4line: 'K4', p4block: 'Z4', p4corners: 'Cage', p4core: 'Centres First', p4twolines: 'Meyer', p4bigblock: 'Lewis', p4ring: 'OLL Parity', p4checker: 'PLL Parity', p4full: 'Sandwich' };
+const STUDIES = PATTERNS.concat(PATTERNS2, PATTERNS4).map(p => ({ id: 'study_' + p.id, pid: p.id, n: p.n, name: ALG_NAMES[p.id], spr: 'alg:' + p.id, cost: 3, text: `Level up ${p.name}: +${p.lp} points and +${p.lm} mult.` }));
 const STUDY = Object.fromEntries(STUDIES.map(s => [s.id, s]));
 
 /* ---------- upgrades: one on offer each stage ---------- */
@@ -239,13 +271,13 @@ const UPGRADE_COST = 10;
 const CRITICS = [
   { id: 'minimalist', name: 'The Judge', spr: 'scales', minEx: 2, text: 'One play only.' },
   { id: 'contrarian', name: 'Mirror Cube', spr: 'mirror', minEx: 1, text: 'Every twist turns the other way.' },
-  { id: 'stickler', name: 'Stiff Cube', spr: 'padlock', minEx: 1, text: 'The middle layers won’t turn.' },
+  { id: 'stickler', name: 'Stiff Cube', spr: 'padlock', minEx: 1, sizes: [3, 4], text: 'The middle layers won’t turn.' },
   { id: 'coloursnob', name: 'Sun-Faded', spr: 'sun', minEx: 1, text: 'Two colours have faded to look the same.' },
   { id: 'purist', name: 'Competition Rules', spr: 'tablet', minEx: 1, text: 'Special stickers and finishes do nothing.' },
   { id: 'collector', name: 'Coin-Op', spr: 'token', minEx: 1, text: 'Every twist costs $1.' },
   { id: 'pedant', name: 'No Repeats', spr: 'cancel', minEx: 1, text: 'A pattern you’ve already played this round scores nothing.' },
   { id: 'traditionalist', name: 'Method Purist', spr: 'ruler', minEx: 2, text: 'Only the pattern you play first scores this round.' },
-  { id: 'grandiose', name: 'Big Cube', spr: 'elephant', minEx: 2, text: 'Patterns of fewer than 5 stickers score nothing.' },
+  { id: 'grandiose', name: 'Big Cube', spr: 'elephant', minEx: 2, sizes: [3, 4], text: 'Patterns of fewer than 5 stickers score nothing.' },
   { id: 'skeptic', name: 'Worn Out', spr: 'sleepy', minEx: 1, text: 'Pattern points and mult are halved.' },
   { id: 'hurrier', name: 'Speed Round', spr: 'hourglass', minEx: 1, text: 'Half the usual twists.' },
   { id: 'perfectionist', name: 'World Record Pace', spr: 'trophy', minEx: 2, text: 'The target is doubled.' },
@@ -286,7 +318,14 @@ const CUBES = [
   { id: 'gilded', name: 'Gilded', text: 'One sticker of each colour starts gold.', unlock: { ex: 3, text: 'Beat stage 2.' } },
   { id: 'triad', name: 'Triad', text: 'Only green, yellow and red, so big patterns come easier, but 2 plays a round and 20 twists.', unlock: { ex: 5, text: 'Reach stage 5.' } },
   { id: 'abstract', name: 'Modded', text: 'Starts with two random charms, but one play fewer each round.', unlock: { win: true, text: 'Solve the cube: win a run.' } },
+  { id: 'pocket', name: 'Pocket', n: 2, text: 'A 2×2 cube, with patterns of its own: small faces, quick to fill, 12 twists a round. 48 stickers, 8 of each colour.', unlock: { ex: 3, text: 'Beat stage 2.' } },
+  { id: 'big', name: 'Big', n: 4, text: 'A 4×4 cube, with patterns of its own: big faces, big plays. 120 stickers, 20 of each colour.', unlock: { ex: 5, text: 'Reach stage 5.' } },
 ];
+// How big each cube is, and how many stickers it starts with.
+const cubeN = type => (CUBE[type] && CUBE[type].n) || 3;
+const startCount = type => (cubeN(type) === 2 ? 48 : cubeN(type) === 4 ? 120 : 72);
+// Does this charm or boss fit a cube of size N? (Most fit every size.)
+const fitsN = (d, N) => !d.sizes || d.sizes.includes(N);
 const CUBE = Object.fromEntries(CUBES.map(c => [c.id, c]));
 
 const PACKS = [
@@ -351,7 +390,7 @@ const EVENT = Object.fromEntries(EVENTS.map(e => [e.id, e]));
 
 /* ---------- pretty patterns: the whole cube, as you hold it, when you play. The best one multiplies the play. ---------- */
 const PRETTY = [
-  { id: 'sixspot', name: 'Six Spot', x: 2, text: 'All six centre stickers are different colours.' },
+  { id: 'sixspot', name: 'Six Spot', x: 2, text: 'Every centre has changed colour since the round began, and all six are different. The middle layers move centres.' },
   { id: 'wire', name: 'Wire', x: 3, text: 'The middle row of each of the four side faces is one colour.' },
   { id: 'plusminus', name: 'Plus Minus', x: 3, text: 'A Cross on three or more faces.' },
   { id: 'superflip', name: 'Superflip', x: 3, text: 'An X on three or more faces.' },
@@ -413,6 +452,15 @@ const MEDALS = [
   { id: 'daily3', name: 'Daily Habit', grade: 1, spr: 'sunrise', text: 'Play the Daily Scramble 3 days in a row.', test: s => s.streak >= 3 },
   { id: 'daily7', name: 'Every Day', grade: 2, spr: 'sun', text: 'Play the Daily Scramble 7 days in a row.', test: s => s.streak >= 7 },
   { id: 'dailywin', name: 'Daily Winner', grade: 3, spr: 'podium', text: 'Win a Daily Scramble.', test: s => s.dailyWon },
+  { id: 'puzzle5', name: 'Puzzler', grade: 1, spr: 'jigsaw', text: 'Solve 5 puzzles.', test: s => s.puzzles >= 5 },
+  { id: 'puzzle3', name: 'Puzzle Master', grade: 2, spr: 'jigsawbox', text: 'Solve 10 puzzles at par, for 3 stars each.', test: s => s.puzzles3 >= 10 },
+  { id: 'puzzleall', name: 'Every Puzzle', grade: 3, spr: 'cubes', text: 'Solve every puzzle at par.', test: s => s.puzzles3 >= PUZZLE_COUNT },
+  { id: 'blitz', name: 'Speed Solve', grade: 3, spr: 'stopwatch', text: 'Win a Blitz run.', test: s => s.blitzWins >= 1 },
+  { id: 'pocket', name: 'Pocket Rocket', grade: 2, spr: 'cubes', text: 'Win with the Pocket cube.', test: s => !!s.cubeWins.pocket },
+  { id: 'bigcube', name: 'Big Deal', grade: 2, spr: 'elephant', text: 'Win with the Big cube.', test: s => !!s.cubeWins.big },
+  { id: 'firstsolve', name: 'First Solve', grade: 1, spr: 'sprout', text: 'Solve the cube on the title screen.', test: s => s.practiceSolves >= 1 },
+  { id: 'realsolve', name: 'Real Solve', grade: 2, spr: 'bullseye', text: 'Solve the title cube from a full scramble.', test: s => s.practiceFull >= 1 },
+  { id: 'subminute', name: 'Sub-Minute', grade: 3, spr: 'hourglass', text: 'Solve the title cube from a full scramble in under a minute.', test: s => s.practiceBest != null && s.practiceBest < 60000 },
 ];
 const MEDAL = Object.fromEntries(MEDALS.map(m => [m.id, m]));
 const GRADE = { 1: { name: 'Bronze', rim: '#C9824A' }, 2: { name: 'Silver', rim: '#C4CDD6' }, 3: { name: 'Gold', rim: '#FFC93D' } };

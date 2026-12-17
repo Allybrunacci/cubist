@@ -18,10 +18,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* ---------- saved game ---------- */
 const STORE = 'cubist:v1';
 let META = null, RUN = null, SET = null;
+// While you play a puzzle, the run you have going waits here (and is what gets saved).
+let PARKED;
+const realRun = () => (PARKED !== undefined ? PARKED : RUN);
 let NO_SAVE = false;
 function freshMeta() {
   return { runs: 0, wins: 0, bestEx: 0, bestPlay: 0, bestPid: '', seen: [], critics: [], patterns: {}, unlocked: ['classic'], tips: [], history: [], twists: 0, tricks: 0, byes: 0, pops: 0,
-    medals: {}, cubeWins: {}, tierWins: [], tier: 0, daily: { days: [], best: {} } };
+    medals: {}, cubeWins: {}, tierWins: [], tier: 0, daily: { days: [], best: {} }, puzzles: {}, blitzWins: 0, practice: null };
 }
 function freshSettings() { return { sound: true, fast: false, map: true, theme: 'dark', motion: 'auto', symbols: false, retro: true, pixelText: true, fullscreen: true, body: 'black', mat: 'navy', back: 'speed' }; }
 const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
@@ -32,7 +35,10 @@ function loadAll() {
   META = Object.assign(freshMeta(), saved);
   for (const k of ['seen', 'critics', 'unlocked', 'tips', 'history', 'tierWins']) if (!Array.isArray(META[k])) META[k] = freshMeta()[k];
   if (!META.unlocked.includes('classic')) META.unlocked.unshift('classic');
-  for (const k of ['patterns', 'medals', 'cubeWins']) if (!isObj(META[k])) META[k] = {};
+  // Cubes added since: open the ones your best stage has already earned.
+  for (const c of CUBES) if (c.unlock && c.unlock.ex && (META.bestEx || 0) >= c.unlock.ex && !META.unlocked.includes(c.id)) META.unlocked.push(c.id);
+  for (const k of ['patterns', 'medals', 'cubeWins', 'puzzles']) if (!isObj(META[k])) META[k] = {};
+  if (typeof META.blitzWins !== 'number') META.blitzWins = 0;
   if (!isObj(META.daily) || !Array.isArray(META.daily.days) || !isObj(META.daily.best)) META.daily = { days: [], best: {} };
   META.tier = clamp01(META.tier, TIERS.length - 1);
   // Wins from before tiers were all at Club, so they open State; wins per cube come from the run history.
@@ -51,32 +57,31 @@ function validRun(r) {
     if (!r.coll || !Array.isArray(r.charms) || !Array.isArray(r.rng) || r.rng.length !== 4) return false;
     if (r.charms.some(c => !CHARM[c.id]) || r.tools.some(t => !TOOL[t.id])) return false;
     if (r.tricks != null && (!Array.isArray(r.tricks) || r.tricks.some(t => !TRICK[t.id]))) return false;
-    if (r.round && (!Array.isArray(r.round.cube) || r.round.cube.length !== 54 || !Array.isArray(r.round.orient))) return false;
+    if (r.round && (!Array.isArray(r.round.cube) || r.round.cube.length !== geom(cubeN(r.cubeType)).size || !Array.isArray(r.round.orient))) return false;
     return ['intro', 'round', 'cashout', 'shop', 'over', 'won'].includes(r.phase);
   } catch (e) { return false; }
 }
 function saveAll() {
   if (NO_SAVE) return;
-  try { localStorage.setItem(STORE, JSON.stringify({ meta: META, settings: SET, run: RUN })); } catch (e) { /* storage full or blocked */ }
+  try { localStorage.setItem(STORE, JSON.stringify({ meta: META, settings: SET, run: realRun() })); } catch (e) { /* storage full or blocked */ }
 }
 let SAVE_T = 0;
 function saveSoon() { clearTimeout(SAVE_T); SAVE_T = setTimeout(saveAll, 120); }
 // What a run teaches the collection book, and unlocks.
 function noteRun(r) {
-  if (!r) return;
+  if (!r || r.puzzle) return;
   for (const id of r.seen) if (!META.seen.includes(id)) META.seen.push(id);
   for (const c of r.stats.critics) if (!META.critics.includes(c)) META.critics.push(c);
   META.bestEx = Math.max(META.bestEx, r.ex);
   if (r.stats.bestPlay > META.bestPlay) { META.bestPlay = r.stats.bestPlay; META.bestPid = r.stats.bestPid; }
   const unlock = id => { if (!META.unlocked.includes(id)) { META.unlocked.push(id); return true; } return false; };
   const fresh = [];
-  if (r.ex >= 3 && unlock('gilded')) fresh.push('gilded');
-  if (r.ex >= 5 && unlock('triad')) fresh.push('triad');
+  for (const c of CUBES) if (c.unlock && c.unlock.ex && r.ex >= c.unlock.ex && unlock(c.id)) fresh.push(c.id);
   if ((r.phase === 'won' || r.endless) && unlock('abstract')) fresh.push('abstract');
   return fresh;
 }
 function finishRun(r, won) {
-  if (r.counted) return;
+  if (r.counted || r.puzzle) return;
   r.counted = true;
   noteRun(r);
   META.runs++;
@@ -85,7 +90,7 @@ function finishRun(r, won) {
   META.twists += r.stats.twists;
   for (const k of ['tricks', 'byes', 'pops']) META[k] = (META[k] || 0) + (r.stats[k] || 0);
   noteDaily(r);
-  META.history.unshift({ seed: r.seed, cube: r.cubeType, ex: r.ex, won: !!(won || r.winCounted), best: r.stats.bestPlay, at: Date.now(), tier: r.tier || 0, daily: r.daily || null, points: r.stats.points || 0 });
+  META.history.unshift({ seed: r.seed, cube: r.cubeType, ex: r.ex, won: !!(won || r.winCounted), best: r.stats.bestPlay, at: Date.now(), tier: r.tier || 0, daily: r.daily || null, points: r.stats.points || 0, blitz: !!r.blitz });
   META.history = META.history.slice(0, 12);
 }
 // A win: count it for its cube and tier, and open the next tier.
@@ -94,6 +99,7 @@ function noteWin(r) {
   const t = r.tier || 0;
   if (!META.tierWins.includes(t)) META.tierWins.push(t);
   META.tier = Math.max(META.tier || 0, Math.min(TIERS.length - 1, t + 1));
+  if (r.blitz) META.blitzWins = (META.blitzWins || 0) + 1;
   noteDaily(r);
 }
 // A Daily Scramble played: the day counts for your streak, and your best run of the day is kept.
@@ -109,7 +115,8 @@ function noteDaily(r) {
 }
 // Medals earned since we last looked: kept for good, and handed back to show.
 function awardMedals(e) {
-  const due = medalsDue(META, RUN, e || {});
+  const r = realRun();
+  const due = medalsDue(META, r && !r.puzzle ? r : null, e || {});
   for (const id of due) META.medals[id] = Date.now();
   if (META.medalsQuiet) { delete META.medalsQuiet; return due.length ? [{ quiet: due.length }] : []; }
   return due;
@@ -136,8 +143,10 @@ if (window.matchMedia) { try { matchMedia('(prefers-reduced-motion: reduce)').ad
 
 /* ---------- full screen: hides the browser's bars where a web page may (Android); on iPhone, add it to the Home Screen ---------- */
 // Worked out once at start, because going full screen also changes the display-mode media query.
-const INSTALLED = navigator.standalone === true || (!!window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches));
-const fullOK = () => !INSTALLED && !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+// Opened from the home screen as a full-screen app, there are no bars left to hide. Opened as a home-screen app that
+// still shows the phone's bars (or in the browser), full screen hides the status and navigation bars.
+const APP_FULL = !!window.matchMedia && matchMedia('(display-mode: fullscreen)').matches;
+const fullOK = () => !APP_FULL && !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
 const touchy = () => !!window.matchMedia && matchMedia('(pointer: coarse)').matches;
 function goFull(on) {

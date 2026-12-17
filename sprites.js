@@ -97,17 +97,19 @@ function drawSheet(x, ci) {
     px(x, '#0B1117', X, Y, 5, 5); px(x, col, X + 1, Y + 1, 3, 3); px(x, shadeHex(col, 0.45), X + 1, Y + 1, 2, 1);
   }
 }
-// An algorithm: the pattern it levels up, lit on a little face.
+// An algorithm: the pattern it levels up, lit on a little face (2×2, 3×3 or 4×4, like the pattern's cube).
 function drawAlg(x, pid) {
   const P = PAT[pid];
+  const n = (P && P.n) || 3;
   const on = new Set(P ? P.cells : []);
-  const two = pid === 'checker' ? new Set(EDGE_CELLS) : null;
+  const two = P && Array.isArray(P.two) ? new Set(P.two) : null;
   px(x, '#0B0D10', 1, 1, 22, 22);
-  for (let i = 0; i < 9; i++) {
-    const X = 2 + (i % 3) * 7, Y = 2 + Math.floor(i / 3) * 7;
+  const step = Math.floor(21 / n), size = step - 1, off = 1 + Math.floor((22 - step * n + 1) / 2);
+  for (let i = 0; i < n * n; i++) {
+    const X = off + (i % n) * step, Y = off + Math.floor(i / n) * step;
     const c = two && two.has(i) ? '#2B7FFF' : on.has(i) ? '#FFD400' : '#2E3640';
-    px(x, c, X, Y, 6, 6);
-    if (on.has(i) || (two && two.has(i))) px(x, 'rgba(255,255,255,.5)', X, Y, 4, 1);
+    px(x, c, X, Y, size, size);
+    if (on.has(i) || (two && two.has(i))) px(x, 'rgba(255,255,255,.5)', X, Y, Math.max(2, size - 2), 1);
   }
 }
 

@@ -71,11 +71,14 @@ function isoCube(cx, cy, u, faces, opts = {}) {
   out += `<polygon points="${q([P(0, 3, 0), P(3, 3, 0), P(3, 3, 3), P(0, 3, 3)])}" fill="${body}"/>`;
   out += `<polygon points="${q([P(0, 3, 3), P(3, 3, 3), P(3, 0, 3), P(0, 0, 3)])}" fill="${body}"/>`;
   out += `<polygon points="${q([P(3, 3, 3), P(3, 3, 0), P(3, 0, 0), P(3, 0, 3)])}" fill="${body}"/>`;
-  for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) {
-    const top = faces.top[b * 3 + a], left = faces.left[b * 3 + a], right = faces.right[b * 3 + a];
-    out += `<polygon points="${q([P(a + ins, 3, b + ins), P(a + 1 - ins, 3, b + ins), P(a + 1 - ins, 3, b + 1 - ins), P(a + ins, 3, b + 1 - ins)])}" fill="${top}"/>`;
-    out += `<polygon points="${q([P(a + ins, 3 - b - ins, 3), P(a + 1 - ins, 3 - b - ins, 3), P(a + 1 - ins, 3 - b - 1 + ins, 3), P(a + ins, 3 - b - 1 + ins, 3)])}" fill="${left}"/>`;
-    out += `<polygon points="${q([P(3, 3 - b - ins, 3 - a - ins), P(3, 3 - b - ins, 3 - a - 1 + ins), P(3, 3 - b - 1 + ins, 3 - a - 1 + ins), P(3, 3 - b - 1 + ins, 3 - a - ins)])}" fill="${right}"/>`;
+  // n stickers along each edge (3 for a 3×3), each k units across
+  const n = opts.n || 3, k = 3 / n, e = ins * k;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const top = faces.top[j * n + i], left = faces.left[j * n + i], right = faces.right[j * n + i];
+    const a = i * k, b = j * k;
+    out += `<polygon points="${q([P(a + e, 3, b + e), P(a + k - e, 3, b + e), P(a + k - e, 3, b + k - e), P(a + e, 3, b + k - e)])}" fill="${top}"/>`;
+    out += `<polygon points="${q([P(a + e, 3 - b - e, 3), P(a + k - e, 3 - b - e, 3), P(a + k - e, 3 - b - k + e, 3), P(a + e, 3 - b - k + e, 3)])}" fill="${left}"/>`;
+    out += `<polygon points="${q([P(3, 3 - b - e, 3 - a - e), P(3, 3 - b - e, 3 - a - k + e), P(3, 3 - b - k + e, 3 - a - k + e), P(3, 3 - b - k + e, 3 - a - e)])}" fill="${right}"/>`;
   }
   out += `<polygon points="${q([P(0, 3, 3), P(3, 3, 3), P(3, 0, 3), P(0, 0, 3)])}" fill="#000" opacity=".10"/>`;
   out += `<polygon points="${q([P(3, 3, 3), P(3, 3, 0), P(3, 0, 0), P(3, 0, 3)])}" fill="#000" opacity=".24"/>`;
@@ -101,7 +104,10 @@ const ART = {
     if (type === 'gilded') faces = { top: [W, GOLD_HEX, W, W, W, W, W, W, GOLD_HEX], left: [G, G, G, G, GOLD_HEX, G, G, G, G], right: [R, R, GOLD_HEX, R, R, R, R, R, R] };
     if (type === 'triad') faces = { top: [Y, Y, G, Y, Y, R, Y, Y, Y], left: [G, G, G, R, G, G, G, Y, G], right: [R, R, R, R, R, G, R, R, R] };
     if (type === 'abstract') { faces = { top: [O, W, B, Y, W, G, W, R, W], left: [G, Y, G, B, G, O, R, G, W], right: [R, B, R, Y, R, W, O, R, G] }; body = '#E9ECEF'; }
-    return `<svg viewBox="0 0 ${Math.round(u * 6)} ${Math.round(u * 6.4)}" width="${Math.round(u * 6)}" height="${Math.round(u * 6.4)}" aria-hidden="true">${isoCube(u * 3, u * 3.2, u, faces, { body })}</svg>`;
+    let n = 3;
+    if (type === 'pocket') { n = 2; faces = { top: [W, W, Y, W], left: [G, G, G, R], right: [R, B, R, R] }; }
+    if (type === 'big') { n = 4; faces = { top: [W, W, W, Y, W, W, W, W, O, W, W, W, W, W, B, W], left: [G, G, G, G, G, R, G, G, G, G, G, Y, G, G, G, G], right: [R, R, R, R, R, R, W, R, R, G, R, R, R, R, R, R] }; }
+    return `<svg viewBox="0 0 ${Math.round(u * 6)} ${Math.round(u * 6.4)}" width="${Math.round(u * 6)}" height="${Math.round(u * 6.4)}" aria-hidden="true">${isoCube(u * 3, u * 3.2, u, faces, { body, n })}</svg>`;
   },
   // The app icon: a cube on a navy speed mat.
   icon(size = 512, bg = true) {

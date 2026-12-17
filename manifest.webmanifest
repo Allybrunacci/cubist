@@ -4,7 +4,7 @@
   "description": "An arcade roguelike on a twisting cube: make patterns on the front face, score them, and beat the bosses.",
   "start_url": "./",
   "scope": "./",
-  "display": "standalone",
+  "display": "fullscreen",
   "display_override": ["fullscreen", "standalone"],
   "orientation": "portrait",
   "background_color": "#142230",

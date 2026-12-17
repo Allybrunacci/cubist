@@ -40,8 +40,10 @@ const PAIRS = [[0, 1], [1, 2], [3, 4], [4, 5], [6, 7], [7, 8], [0, 3], [3, 6], [
 const BLOCKS = [[0, 1, 3, 4], [1, 2, 4, 5], [3, 4, 6, 7], [4, 5, 7, 8]];
 const ROW_PAIRS = [[0, 1], [0, 2], [1, 2]];
 
-// Every pattern on a face. face: 9 stickers (or null for an empty place).
+// Every pattern on a face. face: the stickers in reading order (or null for an empty place): 4, 9 or 16 of them.
 function findPatterns(face, env) {
+  if (face.length === 4) return findPatterns2(face, env);
+  if (face.length === 16) return findPatterns4(face, env);
   const key = matcher(env);
   const keys = face.map(key);
   const odd = env.flags.has('closeenough');
@@ -89,6 +91,68 @@ function rainbowCells(face, env) {
   for (let c = 0; c < 6; c++) if (pick[c] < 0) { if (!wilds.length) return null; pick[c] = wilds.shift(); }
   return pick;
 }
+const twoTone = (keys, a, b) => { const x = monoOf(keys, a, false), y = monoOf(keys, b, false); return x !== false && y !== false && (x !== y || x === K_WILD || y === K_WILD); };
+// The Pocket cube's 2×2 faces: cells 0 1 / 2 3.
+function findPatterns2(face, env) {
+  const keys = face.map(matcher(env));
+  const odd = env.flags.has('closeenough');
+  const out = [];
+  const add = (pid, cells, extra) => out.push(Object.assign({ pid, cells: cells.slice().sort((a, b) => a - b) }, extra));
+  const mono = (cells, o) => monoOf(keys, cells, !!o) !== false;
+  const solo = keys.findIndex(k => k !== K_EMPTY);
+  if (solo >= 0) add('p2single', [solo]);
+  for (const p of [[0, 1], [2, 3], [0, 2], [1, 3]]) if (mono(p)) add('p2pair', p);
+  for (const p of [[0, 3], [1, 2]]) if (mono(p)) add('p2diag', p, { diagonal: true });
+  for (const t of [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]]) if (mono(t)) add('p2three', t);
+  if (twoTone(keys, [0, 1], [2, 3]) || twoTone(keys, [0, 2], [1, 3])) add('p2twopair', [0, 1, 2, 3]);
+  if (twoTone(keys, [0, 3], [1, 2])) add('p2checker', [0, 1, 2, 3]);
+  if (mono([0, 1, 2, 3], odd)) add('p2full', [0, 1, 2, 3]);
+  // Four Colours: four different colours (a wild sticker can be any of them).
+  const real = keys.filter(k => k >= 0);
+  if (keys.every(k => k >= 0 || k === K_WILD) && new Set(real).size === real.length) add('p2four', [0, 1, 2, 3]);
+  return out;
+}
+// The Big cube's 4×4 faces: rows of four, 0-3, 4-7, 8-11, 12-15.
+const ALL16 = Array.from({ length: 16 }, (_, i) => i);
+const RING16 = [0, 1, 2, 3, 4, 7, 8, 11, 12, 13, 14, 15];
+function findPatterns4(face, env) {
+  const keys = face.map(matcher(env));
+  const odd = env.flags.has('closeenough');
+  const out = [];
+  const add = (pid, cells, extra) => out.push(Object.assign({ pid, cells: cells.slice().sort((a, b) => a - b) }, extra));
+  const mono = (cells, o) => monoOf(keys, cells, !!o) !== false;
+  const at = (r, c) => r * 4 + c;
+  // Single: a middle sticker, or the first there is.
+  let solo = [5, 6, 9, 10].find(i => keys[i] !== K_EMPTY);
+  if (solo == null) solo = keys.findIndex(k => k !== K_EMPTY);
+  if (solo >= 0) add('p4single', [solo]);
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+    if (c < 3 && mono([at(r, c), at(r, c + 1)])) add('p4pair', [at(r, c), at(r, c + 1)]);
+    if (r < 3 && mono([at(r, c), at(r + 1, c)])) add('p4pair', [at(r, c), at(r + 1, c)]);
+  }
+  const rows = [0, 1, 2, 3].map(r => [0, 1, 2, 3].map(c => at(r, c))), cols = [0, 1, 2, 3].map(c => [0, 1, 2, 3].map(r => at(r, c)));
+  for (const l of rows.concat(cols)) if (mono(l)) add('p4line', l);
+  for (const l of [[0, 5, 10, 15], [3, 6, 9, 12]]) if (mono(l)) add('p4line', l, { diagonal: true });
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { const b = [at(r, c), at(r, c + 1), at(r + 1, c), at(r + 1, c + 1)]; if (mono(b, odd)) add('p4block', b); }
+  if (mono([0, 3, 12, 15], odd)) add('p4corners', [0, 3, 12, 15]);
+  if (mono([5, 6, 9, 10], odd)) add('p4core', [5, 6, 9, 10]);
+  for (const set of [rows, cols]) {
+    const ok = set.map(l => mono(l));
+    for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) if (ok[a] && ok[b]) add('p4twolines', set[a].concat(set[b]));
+  }
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) {
+    const b = [];
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) b.push(at(r + i, c + j));
+    if (mono(b, odd)) add('p4bigblock', b);
+  }
+  if (mono(RING16, odd)) add('p4ring', RING16);
+  const light = ALL16.filter(i => ((i >> 2) + (i & 3)) % 2 === 0), dark = ALL16.filter(i => ((i >> 2) + (i & 3)) % 2 === 1);
+  if (twoTone(keys, light, dark)) add('p4checker', ALL16);
+  if (mono(ALL16, odd)) add('p4full', ALL16);
+  const rb = rainbowCells(face, env);
+  if (rb) add('p4rainbow', rb);
+  return out;
+}
 
 /* ---------- scoring ---------- */
 // The charms in order, with copiers (Copycat, Knock-off) pointed at what they copy.
@@ -129,6 +193,7 @@ function scorePass(env, cand) {
     stonesOwned: env.stonesOwned, collectionSize: env.collectionSize, others: env.others, all: env.all,
     fullOther: env.fullOther, fullAll: env.fullAll, backPids: env.backPids,
     tricksDone: env.tricksDone || 0, finishesOwned: env.finishesOwned || 0, centreMatches: env.centreMatches || 0, frontFinishes: env.frontFinishes || 0,
+    cellsOf: env.cellsOf || G3, collectionBase: env.collectionBase || 72,
     patternsThisRound: new Set(env.played.concat([cand.pid])).size,
     kind: env.kind, finish: finishOf(env), special: s => !!s && env.kind(s) !== 'plain', isColour: (s, ci) => isColour(env, s, ci),
   };
@@ -137,10 +202,11 @@ function scorePass(env, cand) {
   x.mul = v => { x.mult += v; log('m', v); };
   x.xm = v => { x.mult *= v; log('x', v); };
   x.cash = v => { x.money += v; log('$', v); };
-  const zero = (env.critic === 'grandiose' && cand.cells.length < 5 && cand.pid !== 'single' ? CRITIC.grandiose.name : '')
+  const single = famOf(cand.pid) === 'single';
+  const zero = (env.critic === 'grandiose' && cand.cells.length < 5 && !single ? CRITIC.grandiose.name : '')
     || (env.critic === 'pedant' && env.played.includes(cand.pid) ? CRITIC.pedant.name : '')
     || (env.critic === 'traditionalist' && env.firstPid && env.firstPid !== cand.pid ? CRITIC.traditionalist.name : '')
-    || (env.critic === 'grandiose' && cand.pid === 'single' ? CRITIC.grandiose.name : '');
+    || (env.critic === 'grandiose' && single ? CRITIC.grandiose.name : '');
   if (zero) return { pid: cand.pid, cells, diagonal: !!cand.diagonal, base, points: 0, mult: 0, total: 0, steps: [], money: 0, zero, luckyHits: 0, stones: 0 };
   const lucky = env.flags.has('fourleaf') ? 2 : 1;
   cells.forEach((cell, i) => {
@@ -183,11 +249,13 @@ function isColour(env, s, ci) {
 const finishOf = env => (env.finish || (s => (s && s.f && FINISHES[s.f] && env.critic !== 'purist' ? s.f : null)));
 
 /* ---------- pretty patterns: the whole cube ---------- */
-// faces: the six faces as you see them (U L F R B D), 9 stickers each.
+// faces: the six faces as you see them (U L F R B D). On a Pocket or Big cube only Solved counts.
 function prettyPatterns(faces, env) {
   const key = matcher(env);
   const keys = faces.map(f => f.map(key));
   const ok = (k, cells) => monoOf(k, cells, false) !== false;
+  const all = keys[0].map((_, i) => i);
+  if (keys[0].length !== 9) return keys.every(k => ok(k, all)) ? ['solved'] : [];
   const crossN = keys.filter(k => ok(k, [1, 3, 4, 5, 7])).length;
   const xN = keys.filter(k => ok(k, [0, 2, 4, 6, 8])).length;
   const checkN = keys.filter(k => {
@@ -195,9 +263,10 @@ function prettyPatterns(faces, env) {
     return xc !== false && ec !== false && (xc !== ec || xc === K_WILD || ec === K_WILD);
   }).length;
   const out = [];
-  // Six Spot: six different colours in the centres (a wild centre can be any colour that's missing).
+  // Six Spot: six different colours in the centres (a wild centre can be any colour that's missing), every one of them
+  // changed since the round began (centres only move with the middle layers).
   const centres = keys.map(k => k[4]);
-  if (centres.every(c => c >= 0 || c === K_WILD)) {
+  if (env.centresMoved !== false && centres.every(c => c >= 0 || c === K_WILD)) {
     const real = centres.filter(c => c >= 0);
     if (new Set(real).size === real.length && new Set(real).size + centres.filter(c => c === K_WILD).length >= 6) out.push('sixspot');
   }
@@ -206,7 +275,7 @@ function prettyPatterns(faces, env) {
   if (crossN >= 3) out.push('plusminus');
   if (xN >= 3) out.push('superflip');
   if (checkN >= 3) out.push('checkered');
-  if (keys.every(k => ok(k, [0, 1, 2, 3, 4, 5, 6, 7, 8]))) out.push('solved');
+  if (keys.every(k => ok(k, all))) out.push('solved');
   return out;
 }
 // A pretty pattern multiplies the whole play: it goes on the last pass that scores. If the cube makes more than one,

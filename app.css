@@ -124,12 +124,25 @@ html.retro .crt { display: block; position: fixed; inset: 0; z-index: 80; pointe
 .beat-mark .ico { width: 11px; height: 11px; stroke-width: 3.5; }
 
 /* ---------- your charms, tools and tricks ---------- */
-/* Small cards shrink to fit the screen's width (trayHtml works out --sm-fit), down to 40px, and never past --sm-max. */
-.tray { --sm: max(40px, min(var(--sm-max, 46px), var(--sm-fit, 46px))); flex: none; display: flex; gap: 6px; align-items: flex-end; overflow-x: auto; overflow-y: hidden; padding: 14px 2px 12px; margin: -8px -2px -6px; scrollbar-width: none; }
-.tray.crowd { gap: 3px; margin: -8px -10px -6px; }
-.tray.crowd .sep { margin: 4px 0; }
-.tray::-webkit-scrollbar { display: none; }
-.tray .sep { flex: none; width: 2px; align-self: stretch; margin: 4px 2px; background: var(--edge); }
+/* All of them on screen, never anything to swipe. trayHtml gives the counts: --n cards and slots at full size, --e empty
+   slots, --seps separators, --pairs cards with a card right after them. The cards shrink to fit (down to 40px, never past
+   --sm-max); if that isn't enough, empty slots go thin (to 12px), and then the cards overlap like a fanned hand (--ov). */
+.tray { --W: calc(min(100vw, 560px) - var(--pad, 26px));
+  --fixed: calc(var(--seps, 1) * var(--sepw, 6px) + (var(--n, 8) + var(--seps, 1) - 1) * var(--gap, 6px));
+  --sm: clamp(40px, (var(--W) - var(--fixed)) / var(--n, 8), var(--sm-max, 46px));
+  --over: max(0px, var(--n, 8) * var(--sm) + var(--fixed) - var(--W));
+  --slotw: max(12px, var(--sm) - var(--over) / var(--ed, 1));
+  --ov: max(0px, (var(--over) - var(--e, 0) * (var(--sm) - var(--slotw))) / var(--pairs, 1));
+  --ovx: max(0px, var(--ov) - var(--gap, 6px));
+  flex: none; display: flex; gap: var(--gap, 6px); align-items: flex-end; padding: 14px 2px 12px; margin: -8px -2px -6px; }
+.tray.crowd { margin: -8px -10px -6px; }
+.tray .sep { flex: none; width: 2px; align-self: stretch; margin: 4px calc((var(--sepw, 6px) - 2px) / 2); background: var(--edge); }
+.tray .slot.sm { width: var(--slotw); }
+.tray .card + .card { margin-left: calc(-1 * var(--ov)); }
+/* a card with another lying over its right-hand side keeps its value badge in the part you can see */
+.tray .card.under .badge { left: calc(50% - var(--ovx) / 2); }
+.tray.crowd .badge { font-size: 14px; padding: 2px 4px 0; }
+.tray .card.armed { z-index: 2; }
 .card.trk { background: #DDF7F9; }
 .card.deck { box-shadow: -4px -4px 0 -2px #B5F6FA, -4px -4px 0 0 #0E7F88, 0 4px 0 rgba(0,0,0,.45); }
 .card.deck.armed { box-shadow: -4px -4px 0 -2px #B5F6FA, -4px -4px 0 0 #0E7F88, 0 4px 0 rgba(0,0,0,.45), 0 0 0 3px var(--gold); }
@@ -144,13 +157,45 @@ html.retro .crt { display: block; position: fixed; inset: 0; z-index: 80; pointe
 .logo .tile[style*="--ink:#141414"] { text-shadow: none; }
 @keyframes tilebob { 0%, 100% { transform: translateY(0) rotate(0); } 25% { transform: translateY(-6px) rotate(-3deg); } 50% { transform: translateY(0) rotate(0); } }
 .tagline { font: 22px/1 var(--f-big); text-transform: uppercase; letter-spacing: 2px; color: var(--muted); }
-.showcase { width: 100%; max-width: 380px; flex: 1 1 auto; min-height: 190px; position: relative; }
-.showcase canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+.showcase { width: 100%; max-width: 380px; flex: 1 1 auto; min-height: 190px; position: relative; display: flex; flex-direction: column; gap: 4px; }
+.sc-box { position: relative; flex: 1 1 0; min-height: 0; }
+.showcase canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+/* the title cube's own bar: undo, how the solve is going, and a fresh scramble */
+.p-strip { flex: none; display: flex; align-items: center; gap: 8px; }
+.p-strip .icon-btn { width: 40px; height: 40px; }
+.p-strip .icon-btn .ico { width: 20px; height: 20px; }
+.p-strip .btn.sm { min-height: 40px; font-size: 20px; padding: 6px 10px 4px; gap: 5px; }
+.p-strip .btn.sm .ico { width: 18px; height: 18px; }
+.p-status { flex: 1; min-width: 0; font-size: 13px; line-height: 1.2; color: var(--muted); font-variant-numeric: tabular-nums; }
+.p-status.going { font: 22px/1 var(--f-big); text-transform: uppercase; letter-spacing: .5px; color: var(--gold); }
 .home .menu { width: 100%; max-width: 380px; display: grid; gap: 10px; }
 .daily-chip { justify-content: flex-start; text-align: left; gap: 10px; padding: 7px 12px 6px; min-height: 52px; }
 .daily-chip > span { min-width: 0; }
 .daily-chip b { display: block; font: 22px/1 var(--f-big); font-weight: 400; }
 .daily-chip small { display: block; font: 12px/1.25 var(--f-body); text-transform: none; letter-spacing: 0; opacity: .9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.chips .daily-chip { min-width: 0; padding: 7px 8px 6px; gap: 7px; }
+.chips .daily-chip b { font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chips .daily-chip .ico { width: 24px; height: 24px; flex: none; }
+/* puzzles */
+.pz-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 8px; }
+.pz-tile { display: grid; justify-items: center; gap: 4px; padding: 8px 4px 7px; color: var(--ink); text-align: center; }
+.pz-tile > b { font-size: 24px; line-height: 1; }
+.pz-tile small { font-size: 11px; color: var(--soft); line-height: 1.2; }
+.pz-tile.done { box-shadow: 0 4px 0 var(--drop), 0 0 0 2px rgba(255,201,61,.4); }
+.pz-tile.locked { background: var(--panel-in); }
+.pz-tile.locked b, .pz-tile.locked small { color: var(--muted); }
+.lockbox.sm { width: 36px; height: 36px; border-radius: 6px; }
+.stars { display: inline-flex; gap: 2px; }
+.stars .ico { width: 16px; height: 16px; color: #3A4450; }
+.stars .ico.on { color: var(--gold); }
+.pz-result { display: grid; place-items: center; margin: 6px 0 8px; }
+.pz-result .stars .ico { width: 44px; height: 44px; }
+.pz-goal { gap: 8px; align-items: center; }
+.game.puzzle .goal .score { font-size: 30px; line-height: 1; color: var(--yellow); }
+.game.puzzle .goal .target { font-size: 24px; }
+.count.over b { color: #FF9A1F; }
+.count.c b { color: var(--yellow); }
 .home .btn.big { flex-direction: column; gap: 2px; }
 .home .btn.big small { font-size: 16px; }
 .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -273,12 +318,17 @@ button.count { color: var(--ink); min-height: 44px; }
 .pb-btns { display: flex; gap: 8px; }
 .pb-btns .btn { flex: 1; }
 .trick-bar { display: grid; gap: 8px; background: #0F3438; }
-.tb-list { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px; }
-.tb-list::-webkit-scrollbar { display: none; }
-.tb-item { flex: none; display: flex; align-items: center; gap: 6px; min-height: 48px; padding: 5px 10px 5px 6px; border-radius: 9px; background: var(--panel-in); border: 3px solid var(--edge); color: var(--ink); text-align: left; }
+/* Every trick shows with its moves: nothing to swipe. One trick is a row; two or three sit side by side. */
+.tb-list { display: grid; gap: 5px; padding: 2px; }
+.tb-item { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 8px; min-height: 40px; padding: 4px 10px 3px 6px; border-radius: 9px; background: var(--panel-in); border: 3px solid var(--edge); color: var(--ink); text-align: left; }
 .tb-item.on { border-color: #2CD4E0; box-shadow: 0 0 0 2px rgba(44,212,224,.35); background: #12464B; }
-.tb-item b { display: block; font: 19px/1 var(--f-big); text-transform: uppercase; font-weight: 400; }
-.tb-item small { display: block; font-size: 12px; color: #9BE8EE; white-space: nowrap; }
+.tb-item b { display: block; font: 19px/1 var(--f-big); text-transform: uppercase; font-weight: 400; white-space: nowrap; }
+.tb-item small { display: block; font-size: 12px; line-height: 1.2; color: #9BE8EE; text-align: right; }
+.tb-list.many { grid-template-columns: repeat(var(--k, 2), minmax(0, 1fr)); }
+.tb-list.many .tb-item { grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: center; text-align: center; gap: 2px; padding: 4px 4px 3px; }
+.tb-list.many .tb-item .spr { display: none; }
+.tb-list.many .tb-item b { font-size: 17px; white-space: normal; }
+.tb-list.many .tb-item small { font-size: 11.5px; line-height: 1.15; text-align: center; }
 .tb-row { display: flex; align-items: center; gap: 8px; }
 .tb-prev { flex: 1; min-width: 0; font-size: 13px; line-height: 1.25; }
 .trick-bar .btn.sm { min-height: 44px; }
@@ -346,9 +396,9 @@ button.count { color: var(--ink); min-height: 44px; }
 @keyframes fadein { from { opacity: 0; } }
 
 /* ---------- the collection book ---------- */
-.tabs { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 8px; scrollbar-width: none; }
-.tabs::-webkit-scrollbar { display: none; }
-.tabs button { flex: none; font: 21px/1 var(--f-big); text-transform: uppercase; background: var(--panel); border: 3px solid var(--edge); border-radius: 9px; padding: 9px 12px 6px; box-shadow: 0 3px 0 var(--drop); }
+/* All the tabs on screen at once, four to a row. */
+.tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 2px 2px 8px; }
+.tabs button { min-width: 0; font: 19px/1 var(--f-big); text-transform: uppercase; background: var(--panel); border: 3px solid var(--edge); border-radius: 9px; padding: 9px 2px 6px; box-shadow: 0 3px 0 var(--drop); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tabs button[aria-selected="true"] { background: #1A64D6; }
 .book-body { display: grid; gap: 10px; }
 .book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 18px 8px; justify-items: center; padding-top: 8px; }
@@ -406,6 +456,8 @@ html.calm .pack-view .card .cback { display: none !important; }
 .mini { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; width: 36px; height: 36px; padding: 3px; border-radius: 6px; background: #0B0D10; }
 .mini i { background: #2E3640; border-radius: 1px; }
 .mini i.on { background: var(--yellow); } .mini i.two { background: #2B7FFF; }
+.mini.n2 { grid-template-columns: repeat(2, 1fr); gap: 3px; }
+.mini.n4 { grid-template-columns: repeat(4, 1fr); gap: 1.5px; }
 .hist { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font: 22px/1 var(--f-big); background: var(--panel-in); border: 3px solid #4A525C; }
 .hist.won { border-color: var(--gold); color: var(--gold); }
 
@@ -450,6 +502,8 @@ html.calm .pack-view .card .cback { display: none !important; }
 .about { margin-top: 14px; font-size: 13px; color: var(--muted); display: grid; gap: 6px; }
 .bag { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .net-big { display: block; margin: 6px auto 0; width: 100%; max-width: 380px; height: auto; }
+.scramble { margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: var(--panel); border: 2px solid var(--edge); }
+.scr-moves { margin: 3px 0 4px; font: 17px/1.3 var(--f-big); letter-spacing: 1px; color: var(--gold); word-spacing: 3px; }
 #toast-root { position: fixed; left: 0; right: 0; bottom: calc(var(--safe-b) + 18px); z-index: 60; display: grid; justify-items: center; pointer-events: none; padding: 0 16px; }
 .toast { pointer-events: auto; max-width: 460px; background: #F3F4F6; color: #1A1D21; border: 3px solid #101317; border-radius: 10px; box-shadow: 0 4px 0 #0A0C0F; padding: 10px 14px; font-size: 14px; animation: pop .22s cubic-bezier(.2,1.4,.4,1); }
 @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.92); } }
@@ -579,7 +633,16 @@ html.calm .pack-view .card .cback { display: none !important; }
 .app.t2 .event .btn-row .btn { min-height: 44px; font-size: 22px; }
 .app.t3 .bye-line span { display: none; }
 .app.t3 .bye-line.later { display: none; }
-.app.t3 .tb-item { min-height: 44px; padding: 3px 8px 3px 4px; }
+.app.t2 .tb-list { gap: 4px; }
+.app.t2 .tb-item { min-height: 36px; padding-top: 2px; padding-bottom: 1px; }
+.app.t3 .tb-item { min-height: 32px; padding: 1px 8px 0 4px; }
+.app.t3 .tb-item b { font-size: 17px; }
+.app.t3 .trick-bar { gap: 5px; padding: 5px 8px; }
+.app.t3 .trick-bar .btn.sm { min-height: 36px; }
+.app.t3 .tb-list.many { gap: 4px; }
+.app.t3 .tb-list.many .tb-item { padding: 3px 4px 2px; gap: 1px; }
+.app.t3 .tb-list.many .tb-item b { font-size: 16px; }
+.app.t3 .tb-list.many .tb-item small { font-size: 11px; }
 .app.t3 .tb-prev { font-size: 12px; }
 .app.t2 .d-main p { font-size: 12px; line-height: 1.25; margin: 3px 0 4px; }
 .app.t2 .d-act .btn { min-width: 76px; padding: 6px 8px 4px; font-size: 24px; }

@@ -5,7 +5,7 @@
 const UI = {
   screen: 'home', view: null, show: null, busy: false, skip: false, tool: null, sel: [], hl: new Set(), frozen: null,
   bookTab: 'charms', newCube: 'classic', coach: null, pick: null, packPick: null, packFresh: false, dealKey: '', trick: null,
-  newTier: null, medalQ: [],
+  newTier: null, medalQ: [], pUndo: [], pClock: 0, pAt: 0,
 };
 const exName = ex => (ex <= EXHIBITIONS ? STAGE_NAMES[ex - 1] : `Rescramble ${ex - EXHIBITIONS}`);
 const exLabel = ex => (ex <= EXHIBITIONS ? `Stage ${ex} · ${STAGE_NAMES[ex - 1]}` : `Rescramble ${ex - EXHIBITIONS}`);
@@ -16,11 +16,13 @@ const money = v => `<span class="money num" aria-label="$${v}">$<span class="mv"
 const shortVal = v => String(v).replace(/ (mult|points)$/, '');
 const lvl = pid => (RUN && RUN.levels[pid]) || 1;
 function mini(pid, cells) {
-  const P = PAT[pid];
+  const P = PAT[pid], n = P.n || 3;
   const on = new Set(cells || P.cells);
-  const two = pid === 'checker' ? new Set(EDGE_CELLS) : new Set();
-  return `<span class="mini" aria-hidden="true">${[0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => `<i class="${two.has(i) ? 'two' : on.has(i) ? 'on' : ''}"></i>`).join('')}</span>`;
+  const two = new Set(Array.isArray(P.two) ? P.two : []);
+  return `<span class="mini n${n}" aria-hidden="true">${Array.from({ length: n * n }, (_, i) => `<i class="${two.has(i) ? 'two' : on.has(i) ? 'on' : ''}"></i>`).join('')}</span>`;
 }
+// The patterns of the cube you're playing (or the 3×3's, outside a run).
+const runPatterns = () => patternsFor(RUN ? runN(RUN) : 3);
 
 /* ---------- cards and tokens ---------- */
 const BADGE = { 1: '#5B6672', 2: '#1F6FE5', 3: '#C62F35', 4: '#8E46D9', tool: '#B35F00', alg: '#1A7A3D', pack: '#4A525C', upgrade: '#8A6200', sticker: '#4A525C', boss: '#C62F35', trick: '#0E7F88' };
@@ -53,32 +55,36 @@ function cardHtml(look, o = {}) {
 const tokenHtml = (c, size = 'md', pal = 'boss') => `<span class="tok ${size}" aria-hidden="true">${sprImg(c.spr, pal, size === 'sm' ? 22 : 34)}</span>`;
 const isPick = (zone, i) => !!UI.pick && UI.pick.zone === zone && UI.pick.i === i;
 const TRICK_DECK = { spr: 'clubs', pal: 'trick', rim: '#2CD4E0', name: 'Finger tricks', cls: 'trk deck' };
+// Your charms, tools and finger tricks, all on screen at once: never anything to swipe. The CSS (.tray) works out the
+// sizes from these counts: cards shrink to fit (to 40px at the least), then empty slots go thin, then the cards overlap
+// a little, like a fanned hand.
 function trayHtml() {
   const cs = charmSlots(RUN), ts = toolSlots(RUN);
   const shop = RUN.phase === 'shop';
+  const nc = RUN.charms.length, nto = RUN.tools.length, nt = RUN.tricks.length;
   let h = RUN.charms.map((inst, i) => {
     const d = CHARM[inst.id];
     const v = d.val ? d.val(inst) : '';
-    return cardHtml(cardLook('charm', inst.id), { size: 'sm', act: 'charm', data: { uid: inst.uid }, badge: v ? shortVal(v) : '', i, label: `${d.name}${v ? `, now ${v}` : ''}`, lift: shop && !!UI.pick && UI.pick.zone === 'charm' && UI.pick.uid === inst.uid });
+    return cardHtml(cardLook('charm', inst.id), { size: 'sm', act: 'charm', data: { uid: inst.uid }, badge: v ? shortVal(v) : '', i, cls: i < nc - 1 ? 'under' : '', label: `${d.name}${v ? `, now ${v}` : ''}`, lift: shop && !!UI.pick && UI.pick.zone === 'charm' && UI.pick.uid === inst.uid });
   }).join('');
-  for (let k = RUN.charms.length; k < cs; k++) h += '<span class="slot sm" aria-hidden="true"></span>';
+  for (let k = nc; k < cs; k++) h += '<span class="slot sm" aria-hidden="true"></span>';
   h += '<span class="sep" aria-hidden="true"></span>';
-  h += RUN.tools.map((inst, i) => cardHtml(cardLook('tool', inst.id), { size: 'sm', act: 'tool', data: { uid: inst.uid }, i: RUN.charms.length + i, cls: UI.tool === inst.uid ? 'armed' : '', lift: shop && !!UI.pick && UI.pick.zone === 'tool' && UI.pick.uid === inst.uid })).join('');
-  for (let k = RUN.tools.length; k < ts; k++) h += '<span class="slot sm tool" aria-hidden="true"></span>';
+  h += RUN.tools.map((inst, i) => cardHtml(cardLook('tool', inst.id), { size: 'sm', act: 'tool', data: { uid: inst.uid }, i: nc + i, cls: [UI.tool === inst.uid ? 'armed' : '', i < nto - 1 ? 'under' : ''].filter(Boolean).join(' '), lift: shop && !!UI.pick && UI.pick.zone === 'tool' && UI.pick.uid === inst.uid })).join('');
+  for (let k = nto; k < ts; k++) h += '<span class="slot sm tool" aria-hidden="true"></span>';
   // Finger tricks share one card: tap it to see them all.
-  const nt = RUN.tricks.length;
-  let cards = cs + ts, seps = 1;
   if (nt) {
     h += '<span class="sep" aria-hidden="true"></span>';
     h += cardHtml(TRICK_DECK, { size: 'sm', act: 'tricks', badge: `${nt}/${trickSlots(RUN)}`, i: cs + ts, cls: UI.trick ? 'armed' : '', label: `Your finger tricks, ${nt} of ${trickSlots(RUN)}` });
-    cards++; seps++;
   }
-  // Small cards shrink to fit the width of the screen (to 40px at the least) rather than hide off the edge. A crowded
-  // tray reaches out over the screen's side margins too.
-  const crowd = cards + seps > 8;
-  const gap = crowd ? 3 : 6;
-  const fit = `calc((min(100vw, 560px) - ${crowd ? 10 : 26}px - ${seps * (crowd ? 2 : 6) + (cards + seps - 1) * gap}px) / ${cards})`;
-  return `<div class="tray${crowd ? ' crowd' : ''}" id="tray" role="group" style="--sm-fit:${fit}" aria-label="Your charms, ${RUN.charms.length} of ${cs}, tools, ${RUN.tools.length} of ${ts}${nt ? `, and finger tricks, ${nt}` : ''}">${h}</div>`;
+  const n = Math.max(cs, nc) + Math.max(ts, nto) + (nt ? 1 : 0);
+  const empty = Math.max(0, cs - nc) + Math.max(0, ts - nto);
+  const seps = nt ? 2 : 1;
+  // Overlapping happens between cards side by side: charm on charm, tool on tool.
+  const pairs = Math.max(0, nc - 1) + Math.max(0, nto - 1);
+  // A crowded tray packs tighter and reaches out over the screen's side margins.
+  const crowd = n + seps > 8;
+  const vars = `--n:${n};--e:${empty};--ed:${Math.max(1, empty)};--seps:${seps};--pairs:${Math.max(1, pairs)};--gap:${crowd ? 3 : 6}px;--sepw:${crowd ? 2 : 6}px;--pad:${crowd ? 10 : 26}px`;
+  return `<div class="tray${crowd ? ' crowd' : ''}" id="tray" role="group" style="${vars}" aria-label="Your charms, ${nc} of ${cs}, tools, ${nto} of ${ts}${nt ? `, and finger tricks, ${nt}` : ''}">${h}</div>`;
 }
 // Redraw the tray in place, without dealing its cards in again.
 function swapTray() {
@@ -88,7 +94,67 @@ function swapTray() {
   const n = $('#tray');
   if (n) n.classList.add('nodeal');
 }
-const topBar = (title, sub) => `<header class="top"><button type="button" class="icon-btn" data-act="menu" aria-label="Menu">${icon('menu')}</button><div class="where"><h1 class="big">${esc(title)}</h1>${sub ? `<small>${esc(sub)}</small>` : ''}</div>${RUN && UI.screen === 'run' ? money(RUN.coins) : ''}</header>`;
+const topBar = (title, sub) => `<header class="top"><button type="button" class="icon-btn" data-act="menu" aria-label="Menu">${icon('menu')}</button><div class="where"><h1 class="big">${esc(title)}</h1>${sub ? `<small>${esc(sub)}</small>` : ''}</div>${RUN && UI.screen === 'run' && !RUN.puzzle ? money(RUN.coins) : ''}</header>`;
+
+/* ---------- puzzles ---------- */
+// A puzzle's goal, in words: "an X", "Corners".
+const GOAL_WORDS = { line: 'a Line', block: 'a Block', corners: 'Corners', cross: 'a Cross', x: 'an X', twolines: 'Two lines', ring: 'a Ring', checker: 'a Checkerboard', full: 'a Full face' };
+const goalText = pid => GOAL_WORDS[pid] || `a ${PAT[pid].name}`;
+const PUZZLE_INFO = {};
+const puzzleInfo = n => PUZZLE_INFO[n] || (PUZZLE_INFO[n] = (() => { const p = makePuzzle(n); return p ? { goal: p.goal, par: p.par } : null; })());
+// The first six are open; each one after opens when you've solved the one before.
+const puzzleOpen = n => n <= 6 || !!META.puzzles[n - 1];
+const starsHtml = (n, of = 3) => `<span class="stars" role="img" aria-label="${n} of ${of} stars">${Array.from({ length: of }, (_, i) => icon('star', i < n ? 'on' : '')).join('')}</span>`;
+function scrPuzzles() {
+  const solved = Object.keys(META.puzzles).length, three = Object.values(META.puzzles).filter(v => v >= 3).length;
+  const tiles = Array.from({ length: PUZZLE_COUNT }, (_, i) => {
+    const n = i + 1, info = puzzleInfo(n), open = puzzleOpen(n), got = META.puzzles[n] || 0;
+    if (!info) return '';
+    return `<button type="button" class="panel pz-tile${got ? ' done' : ''}${open ? '' : ' locked'}" data-act="puzzle" data-n="${n}" ${open ? '' : 'aria-disabled="true"'} aria-label="Puzzle ${n}: make ${esc(goalText(info.goal))} in ${plural(info.par, 'twist')}${got ? `, ${got} stars` : ''}${open ? '' : ', locked'}">
+      <b class="big">${n}</b>${open ? mini(info.goal) : `<span class="lockbox sm">${icon('lock')}</span>`}<small>${open ? `${esc(PAT[info.goal].name)} · ${info.par}` : 'Locked'}</small>${starsHtml(got)}</button>`;
+  }).join('');
+  return `<div class="page-head"><button type="button" class="icon-btn" data-act="home" aria-label="Back">${icon('left')}</button><h1 class="big">Puzzles</h1></div>
+    <p class="muted small">Each cube is a few twists from a pattern. Make it on the front face, then Check. Solve it in par for 3 stars. ${solved} of ${PUZZLE_COUNT} solved · ${three} at par.</p>
+    <div class="pz-grid">${tiles}</div>`;
+}
+function startPuzzle(n) {
+  if (n > PUZZLE_COUNT || !puzzleOpen(n)) { go('puzzles'); return; }
+  const r = puzzleRun(n);
+  if (!r) return;
+  if (PARKED === undefined) PARKED = RUN;
+  RUN = r;
+  UI.screen = 'run';
+  render();
+  sfx('tap');
+  fxBanner(`Puzzle ${n}`, `Make ${goalText(r.puzzle.goal)} · par ${plural(r.puzzle.par, 'twist')}`, '', 1200);
+}
+function endPuzzle() {
+  if (PARKED === undefined) return;
+  RUN = PARKED;
+  PARKED = undefined;
+}
+function checkPuzzle() {
+  const pz = RUN.puzzle, rd = RUN.round;
+  if (!puzzleSolved(RUN)) { toast(esc(`Not yet: make ${goalText(pz.goal)} on the front face.`)); sfx('nope'); fxShake($('#g-play'), 0.6); return; }
+  const stars = puzzleStars(pz.par, rd.twistsUsed), before = META.puzzles[pz.n] || 0;
+  META.puzzles[pz.n] = Math.max(before, stars);
+  saveAll();
+  sfx('win');
+  fxConfetti(30);
+  queueMedals(awardMedals({ t: 'puzzle' }));
+  flushMedals();
+  const next = pz.n < PUZZLE_COUNT;
+  openSheet(`${sheetHead('', `Puzzle ${pz.n} solved!`, `${plural(rd.twistsUsed, 'twist')} · par ${pz.par}`)}<div class="pz-result">${starsHtml(stars)}</div>
+    <p class="center">${stars === 3 ? 'At par: perfect.' : `Do it in ${plural(pz.par, 'twist')} for 3 stars.`}${stars > before && before ? ' A new best.' : ''}</p>
+    <div class="btn-row">${next ? '<button type="button" class="btn b-green" data-act="next">Next puzzle</button>' : ''}<button type="button" class="btn b-grey" data-act="again">Try again</button><button type="button" class="btn b-grey" data-act="list">All puzzles</button></div>`, {
+    label: `Puzzle ${pz.n} solved`,
+    act: {
+      next: (a, e, sh) => { sh.close(); startPuzzle(pz.n + 1); },
+      again: (a, e, sh) => { sh.close(); startPuzzle(pz.n); },
+      list: (a, e, sh) => { sh.close(); go('puzzles'); },
+    },
+  });
+}
 
 /* ---------- which screen ---------- */
 function screenKey() {
@@ -97,8 +163,12 @@ function screenKey() {
 }
 function render() {
   closeCoach();
+  clearInterval(UI.clock);
+  clearInterval(UI.pClock);
   if (UI.view) { UI.view.destroy(); UI.view = null; }
   if (UI.show) { UI.show.destroy(); UI.show = null; }
+  // Leaving a puzzle: the run you had going comes back.
+  if (UI.screen !== 'run' && RUN && RUN.puzzle) endPuzzle();
   const app = $('#app');
   if (UI.screen === 'run' && !RUN) UI.screen = 'home';
   const key = screenKey();
@@ -109,6 +179,7 @@ function render() {
   if (UI.screen === 'home') html = scrHome();
   else if (UI.screen === 'new') html = scrNew();
   else if (UI.screen === 'book') html = scrBook();
+  else if (UI.screen === 'puzzles') html = scrPuzzles();
   else {
     const p = RUN.phase;
     html = p === 'intro' ? scrIntro() : p === 'round' ? scrGame() : p === 'cashout' ? scrCash() : p === 'shop' ? scrShop() : p === 'over' ? scrOver() : scrWon();
@@ -195,28 +266,132 @@ let FIT_RAF = 0;
 const fitSoon = keep => { cancelAnimationFrame(FIT_RAF); FIT_RAF = requestAnimationFrame(() => fitScreen(keep)); };
 window.addEventListener('resize', () => fitSoon(false));
 
-/* ---------- the title ---------- */
-// A cube part way through a solve, to spin on the title screen.
-const SHOWCASE = (() => {
-  const faceCol = [3, 5, 0, 2, 4, 1];
-  const coll = {};
-  let cube = [];
-  for (let i = 0; i < 54; i++) { coll[i] = { c: faceCol[Math.floor(i / 9)], k: 'plain' }; cube.push(i); }
-  for (const m of parseMoves("R U R' U' F")) cube = applyMove(cube, m.axis, m.layer, m.dir);
-  return { cube, orient: M_ID.slice(), coll, hl: new Set(), sel: null, snob: null, mystic: false };
-})();
+/* ---------- the title: a real cube to twist and solve ---------- */
+// The cube on the title screen is a real one, saved as you leave it. Your first is a few twists from solved. Scramble
+// gives it a proper 25-twist scramble and starts the clock on your first twist; your best time is kept. A cube you
+// twist from solved yourself is free play: no clock.
+const P_COLL = (() => { const c = {}; for (let i = 0; i < 54; i++) c[i] = { c: homeColour(i, 3), k: 'plain' }; return c; })();
+const P_FIRST = "R U R' U' F";
+const NO_HL = new Set();
+function freshPractice() {
+  let cube = solvedCube(3);
+  for (const m of parseMoves(P_FIRST)) for (let t = 0; t < (m.twice ? 2 : 1); t++) cube = applyMove(cube, m.axis, m.layer, m.dir);
+  return { cube, orient: M_ID.slice(), kind: 'first', moves: 0, ms: 0, going: false, solves: 0, full: 0, best: null, last: null };
+}
+const okPerm = a => Array.isArray(a) && a.length === 54 && a.every(i => Number.isInteger(i) && i >= 0 && i < 54) && new Set(a).size === 54;
+const okOrient = M => Array.isArray(M) && M.length === 9 && M.every(v => v === 0 || v === 1 || v === -1) && M.filter(v => v).length === 3;
+function practice() {
+  const P = META.practice;
+  if (isObj(P) && okPerm(P.cube) && okOrient(P.orient)) return P;
+  const keep = isObj(P) ? { solves: P.solves | 0, full: P.full | 0, best: isObj(P.best) && P.best.ms > 0 ? P.best : null } : {};
+  return (META.practice = Object.assign(freshPractice(), keep));
+}
+const pTime = ms => { const s = Math.max(0, ms) / 1000; return s < 60 ? `${s.toFixed(1)}s` : `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`; };
+function pText(P) {
+  if (P.going) return `${plural(P.moves, 'move')} · ${pTime(P.ms)}`;
+  if (cubeSolved(P.cube, 3)) return P.best ? `Solved · best ${pTime(P.best.ms)}` : 'Solved! Scramble it for a real solve.';
+  if (P.kind === 'full') return 'Scrambled. The clock starts when you twist.';
+  if (P.kind === 'first') return 'Drag a row to twist it. Can you solve it?';
+  return P.moves ? `${plural(P.moves, 'move')} · free play` : 'Drag a row to twist it.';
+}
+function pStatus() { const el = $('#p-status'), P = practice(); if (el) { el.textContent = pText(P); el.classList.toggle('going', !!P.going); } }
+// The clock runs while you're solving on the title screen: not while you're elsewhere, a sheet is open or the app's hidden.
+function pTick() {
+  const P = practice(), now = performance.now();
+  if (P.going && UI.screen === 'home' && !document.hidden && !SHEET) P.ms += Math.min(1000, now - (UI.pAt || now));
+  UI.pAt = now;
+  if (P.going) pStatus();
+}
+const PHOST = {
+  state() { const P = practice(); return { N: 3, cube: P.cube, orient: P.orient, coll: P_COLL, hl: NO_HL, sel: null, snob: null, mystic: false, pop: null }; },
+  dragOk: () => true,
+  blocked: () => '',
+  // the title cube's spin, folded into the way the cube faces you
+  fold(k) { const P = practice(); for (let i = 0; i < Math.abs(k) % 4; i++) P.orient = turnView(P.orient, 1, Math.sign(k)); },
+  onTwist(axis, layer, dir, k = 0) {
+    const P = practice();
+    // A flick of a half turn that solves the cube on its first quarter stops there, solved.
+    if (k > 0 && cubeSolved(P.cube, 3)) return { ok: false };
+    const wasSolved = cubeSolved(P.cube, 3);
+    UI.pUndo.push({ cube: P.cube.slice(), moves: P.moves });
+    if (UI.pUndo.length > 300) UI.pUndo.shift();
+    const h = viewToHome(P.orient, axis, layer, dir);
+    P.cube = applyMove(P.cube, h.axis, h.layer, h.dir);
+    if (wasSolved && !P.going) { P.kind = 'free'; P.moves = 0; }
+    if (!P.going && P.kind !== 'free') { P.going = true; P.ms = 0; P.moves = 0; UI.pAt = performance.now(); }
+    P.moves++;
+    sfx('twist');
+    if (!wasSolved && cubeSolved(P.cube, 3)) practiceSolved(); else pStatus();
+    saveSoon();
+    return { ok: true, dir };
+  },
+  onTurn(axis, dir) { const P = practice(); P.orient = turnView(P.orient, axis, dir); saveSoon(); return true; },
+};
+function practiceSolved() {
+  const P = practice();
+  const kind = P.going ? P.kind : 'free';
+  const rec = { ms: Math.round(P.ms), moves: P.moves, at: Date.now() };
+  let best = false;
+  if (kind !== 'free') {
+    P.solves = (P.solves || 0) + 1;
+    P.last = rec;
+    if (kind === 'full') { P.full = (P.full || 0) + 1; if (!P.best || rec.ms < P.best.ms) { P.best = rec; best = true; } }
+  }
+  P.going = false; P.kind = 'free'; P.moves = 0;
+  UI.pUndo = [];
+  saveAll();
+  pStatus();
+  if (kind === 'free') { sfx('snap'); return; }
+  sfx('win');
+  fxConfetti(kind === 'full' ? 70 : 45);
+  if (UI.show) UI.show.victorySpin();
+  fxBanner('Solved!', kind === 'full' ? `${pTime(rec.ms)} · ${plural(rec.moves, 'move')}${best ? ' · a new best' : ''}` : 'Your first cube. Scramble it for a real solve.', 'good', 1800);
+  queueMedals(awardMedals({ t: 'practice' }));
+  flushMedals();
+}
+function practiceUndo() {
+  const u = UI.pUndo.pop();
+  if (!u) { sfx('nope'); return; }
+  const P = practice();
+  P.cube = u.cube;
+  P.moves = u.moves;
+  sfx('tap');
+  if (UI.show) UI.show.draw();
+  pStatus();
+  saveSoon();
+}
+function practiceScramble() {
+  const P = practice();
+  Object.assign(P, { cube: applyScramble(solvedCube(3), scrambleMoves(3, Math.random)), orient: M_ID.slice(), kind: 'full', moves: 0, ms: 0, going: false });
+  UI.pUndo = [];
+  sfx('open');
+  if (UI.show) { UI.show.anim = null; UI.show.spin = 0; UI.show.spinning = true; UI.show.boost = reducedMotion() ? 0 : 0.012; UI.show.camera(); UI.show.draw(); }
+  pStatus();
+  saveAll();
+}
 function scrHome() {
   const st = META.runs ? [`Runs ${META.runs}`, `Wins ${META.wins}`, `Best stage ${Math.min(META.bestEx, 99)}`, META.bestPlay ? `Best play ${fmt(META.bestPlay)}` : ''].filter(Boolean).join(' · ') : 'Twist the cube. Make patterns. Beat the bosses.';
   const where = RUN ? `${exShort(RUN.ex)} · ${RUN.phase === 'over' ? 'run over' : RUN.phase === 'won' ? 'solved' : RUN.phase === 'shop' ? 'in the shop' : roundLabel(RUN.stage).toLowerCase()}${RUN.daily ? ' · daily' : ''}` : '';
   const d = dailyInfo();
+  const P = practice();
   return `<div class="home">
     ${ART.logo()}
     <p class="tagline">A roguelike on a twisting cube</p>
-    <div class="showcase"><canvas id="title-cube" aria-hidden="true"></canvas></div>
+    <div class="showcase">
+      <div class="sc-box"><canvas id="title-cube" role="img" aria-label="A real cube to solve. Drag a row to twist it, or beside it to turn it. Keys R U F L D B twist it too."></canvas></div>
+      <div class="p-strip">
+        <button type="button" class="icon-btn" data-act="pundo" aria-label="Undo a twist">${icon('undo')}</button>
+        <p class="p-status${P.going ? ' going' : ''}" id="p-status">${esc(pText(P))}</p>
+        <button type="button" class="btn b-grey sm" data-act="pscramble" id="p-scramble">${icon('reroll')}<span>Scramble</span></button>
+      </div>
+    </div>
     <div class="menu">
       ${RUN ? `<button type="button" class="btn b-blue big" data-act="continue">Continue<small>${esc(where)}</small></button>` : ''}
       <button type="button" class="btn ${RUN ? 'b-grey' : 'b-blue'} big" data-act="new">New run</button>
-      <button type="button" class="btn b-grey daily-chip" data-act="new">${sprImg('sun', 'gold', 26)}<span><b>Daily Scramble</b><small>${esc(d.best ? `Played today · best stage ${d.best.ex}` : 'Not played today')}${d.streak ? ` · ${plural(d.streak, 'day')} in a row` : ''}</small></span></button>
+      <div class="chips">
+        <button type="button" class="btn b-grey daily-chip" data-act="new">${sprImg('sun', 'gold', 26)}<span><b>Daily Scramble</b><small>${esc(d.best ? `Played today · best stage ${d.best.ex}` : 'Not played today')}${d.streak ? ` · ${plural(d.streak, 'day')} in a row` : ''}</small></span></button>
+        <button type="button" class="btn b-grey daily-chip" data-act="puzzles">${icon('puzzle')}<span><b>Puzzles</b><small>${Object.keys(META.puzzles).length} of ${PUZZLE_COUNT} solved</small></span></button>
+      </div>
       <div class="row3${fullOK() ? ' four' : ''}">
         <button type="button" class="btn b-grey" data-act="howto">${icon('help')}<span>How to play</span></button>
         <button type="button" class="btn b-grey" data-act="book">${icon('book')}<span>Collection</span></button>
@@ -229,7 +404,11 @@ function scrHome() {
 }
 function mountHome() {
   const c = $('#title-cube');
-  if (c) UI.show = new CubeView(c, { state: () => SHOWCASE }, { showcase: true });
+  if (!c) return;
+  const P = practice();
+  UI.show = new CubeView(c, PHOST, { idle: true, practice: true, spinning: !P.going });
+  UI.pAt = performance.now();
+  UI.pClock = setInterval(pTick, 100);
 }
 
 /* ---------- a new run ---------- */
@@ -263,6 +442,9 @@ function scrNew() {
     <div class="label">Competition</div>
     <div class="seg tiers" role="group" aria-label="Competition">${tiers}</div>
     <p class="muted small tier-text">${esc(TIERS[tier].text)}${META.tier < TIERS.length - 1 ? ` Win at ${esc(TIERS[META.tier].name)} to open ${esc(TIERS[META.tier + 1].name)}.` : ''}</p>
+    <div class="label">Clock</div>
+    <div class="seg tiers modes" role="group" aria-label="Clock"><button type="button" data-act="pickmode" data-v="0" aria-pressed="${!UI.newBlitz}">Untimed</button><button type="button" data-act="pickmode" data-v="1" aria-pressed="${!!UI.newBlitz}">${icon('clock')}Blitz</button></div>
+    <p class="muted small tier-text">${UI.newBlitz ? `Blitz: every round against the clock, ${blitzTime(0)} seconds (${blitzTime(2)} for a boss). Out of time is out. Seconds to spare pay $1 for every 10.` : 'Take as long as you like over every round.'}</p>
     <div class="label">Starting cube</div>
     <div class="cube-pick">${opts}</div>
     <div class="label">Seed (optional)</div>
@@ -321,7 +503,7 @@ function ladderHtml() {
 const cnt = (k, v, cls = '') => `<div class="count ${cls}"><span>${esc(k)}</span><b class="num">${esc(v)}</b></div>`;
 function runPanel() {
   const s = RUN.stats;
-  return `<div class="panel run-panel" style="--p:5"><div class="label">This run${RUN.daily ? ' · Daily Scramble' : ''}${RUN.tier ? ` · ${esc(TIERS[RUN.tier].name)}` : ''}</div>
+  return `<div class="panel run-panel" style="--p:5"><div class="label">This run${RUN.daily ? ' · Daily Scramble' : ''}${RUN.tier ? ` · ${esc(TIERS[RUN.tier].name)}` : ''}${RUN.blitz ? ' · Blitz' : ''}</div>
     <div class="counts">${cnt('Best play', fmt(s.bestPlay))}${cnt('Points', fmt(s.points || 0))}${cnt('Twists', fmt(s.twists))}</div>
     <div class="counts">${cnt('Cube', CUBE[RUN.cubeType].name)}${cnt('Seed', RUN.seed)}</div></div>`;
 }
@@ -331,19 +513,24 @@ function scrGame() {
   const rd = RUN.round;
   const crit = rd.critic ? CRITIC[rd.critic] : null;
   const off = crit && !activeCritic(RUN);
-  return `<div class="game" id="game">
-    ${topBar(exLabel(RUN.ex), crit ? `Boss · ${crit.name}` : roundLabel(rd.stage))}
-    <section class="panel goal" aria-label="Score">
-      <div class="row between"><div><div class="label">Score</div><div class="big score num" id="g-score">${fmt(rd.score)}</div></div>
-        <div class="right"><div class="label">Target</div><div class="big target num" id="g-target">${fmt(rd.target)}</div></div></div>
-      <div class="bar" role="progressbar" aria-label="Score towards the target" aria-valuemin="0" aria-valuemax="100" id="g-barwrap"><i id="g-bar"></i></div>
+  const pz = RUN.puzzle;
+  const head = pz
+    ? `<div class="row between"><div class="row pz-goal">${mini(pz.goal)}<div><div class="label">Goal · on the front face</div><div class="big score" id="g-score">${esc(PAT[pz.goal].name)}</div></div></div>
+        <div class="right"><div class="label">Par</div><div class="big target num" id="g-target">${plural(pz.par, 'twist')}</div></div></div>`
+    : `<div class="row between"><div><div class="label">Score</div><div class="big score num" id="g-score">${fmt(rd.score)}</div></div>
+        <div class="right"><div class="label">Target</div><div class="big target num" id="g-target">${fmt(rd.target)}</div></div></div>`;
+  return `<div class="game${pz ? ' puzzle' : ''}" id="game">
+    ${topBar(pz ? `Puzzle ${pz.n}` : exLabel(RUN.ex), pz ? `Make ${goalText(pz.goal)} in ${plural(pz.par, 'twist')}` : crit ? `Boss · ${crit.name}` : roundLabel(rd.stage))}
+    <section class="panel goal" aria-label="${pz ? 'Goal' : 'Score'}">
+      ${head}
+      <div class="bar" role="progressbar" aria-label="${pz ? 'Twists used' : 'Score towards the target'}" aria-valuemin="0" aria-valuemax="100" id="g-barwrap"><i id="g-bar"></i></div>
       <button type="button" class="tally" data-act="patterns" id="g-tally" aria-label="Patterns and their scores">
         <span class="pts num" id="g-pts">0</span><span class="x big" aria-hidden="true">×</span><span class="mul num" id="g-mul">0</span>
         <span class="pv"><b class="big" id="g-pname"></b><small id="g-psub"></small></span></button>
-      <div class="counts"><span class="count p" id="g-plays"></span><span class="count t" id="g-twists"></span><button type="button" class="count" data-act="bag" id="g-bag"></button></div>
+      <div class="counts"><span class="count p" id="g-plays"></span><span class="count t" id="g-twists"></span>${RUN.blitz ? '<span class="count c" id="g-time"></span>' : ''}${pz ? '' : '<button type="button" class="count" data-act="bag" id="g-bag"></button>'}</div>
     </section>
     ${crit ? `<div class="boss-strip${off ? ' off' : ''}">${tokenHtml(crit, 'sm')}<p><b>${esc(crit.name)}</b> ${esc(off ? 'Thick Skin: this rule doesn’t apply.' : crit.text)}</p></div>` : ''}
-    ${trayHtml()}
+    ${pz ? '' : trayHtml()}
     <div class="stage" id="stage">
       <canvas id="cube" role="img" aria-label="The cube"></canvas>
       ${SET.map ? '<button type="button" class="mapbtn" data-act="map" aria-label="Map of the whole cube"><canvas id="net" width="84" height="63"></canvas></button>' : ''}
@@ -355,7 +542,7 @@ function scrGame() {
     <div id="g-pick"></div>
     <div class="actions">
       <button type="button" class="btn b-red" data-act="undo" id="g-undo" aria-label="Undo a twist">${icon('undo')}<span>Undo</span></button>
-      <button type="button" class="btn b-blue big" data-act="play" id="g-play" aria-label="Play the front face">Play</button>
+      <button type="button" class="btn b-blue big" data-act="play" id="g-play" aria-label="${pz ? 'Check the front face' : 'Play the front face'}">${pz ? 'Check' : 'Play'}</button>
       <button type="button" class="btn b-grey" data-act="map" aria-label="Map of the whole cube">${icon('map')}<span>Map</span></button>
     </div>
   </div>`;
@@ -368,7 +555,7 @@ const HOST = {
   live() {
     if (!RUN || !RUN.round) return null;
     const crit = activeCritic(RUN);
-    return { cube: RUN.round.cube, orient: RUN.round.orient, coll: RUN.coll, hl: UI.hl, sel: UI.tool ? UI.sel : null, snob: crit === 'coloursnob' ? RUN.round.snob : null, mystic: crit === 'mystic', pop: RUN.round.pop };
+    return { N: RUN.round.N || 3, cube: RUN.round.cube, orient: RUN.round.orient, coll: RUN.coll, hl: UI.hl, sel: UI.tool ? UI.sel : null, snob: crit === 'coloursnob' ? RUN.round.snob : null, mystic: crit === 'mystic', pop: RUN.round.pop };
   },
   // Can a finger move the cube right now? (Taps still work, for tools and reading stickers.)
   dragOk() { return !UI.busy && !!RUN && RUN.phase === 'round' && !UI.tool; },
@@ -394,7 +581,7 @@ const HOST = {
   },
   onTap(hit) {
     if (UI.busy || !RUN || !RUN.round) return;
-    const cell = viewFace(RUN.round.orient, 'F').indexOf(hit.slot);
+    const cell = viewFace(RUN.round.orient, 'F', RUN.round.N || 3).indexOf(hit.slot);
     if (UI.tool) {
       if (cell < 0) { toast('Pick stickers on the front face.'); return; }
       const t = TOOL[RUN.tools.find(x => x.uid === UI.tool).id];
@@ -423,7 +610,9 @@ function mountGame() {
   updatePreview();
   drawMini();
   $('#game').addEventListener('pointerdown', () => { if (UI.busy) UI.skip = true; }, true);
+  if (RUN.blitz) { UI.clockAt = performance.now(); UI.clock = setInterval(tickClock, 250); }
   if (RUN.round.pop) { popBar(); return; }
+  if (RUN.puzzle) return;
   if (!META.tips.includes('swipe')) setTimeout(() => coach('swipe', '.goal', 'Twist the cube', 'Drag a row or column to twist it: it follows your finger. Drag beside the cube, or use the arrows, to turn the whole cube. That’s free.'), 350);
   else if (RUN.tools.length) coachLater('tools', '#tray', 'Tools', 'Tap a tool, then pick stickers on the front face to use it.');
   else if (RUN.tricks.length) coachLater('tricks', '#tray', 'Finger tricks', 'Tap the trick card to do a whole finger trick for just one twist.');
@@ -435,22 +624,58 @@ function afterChange() {
   if (UI.trick) trickBar();
   saveSoon();
 }
+// Blitz: the clock runs while you're in the round, and stops while the screen is busy scoring, hidden, or under a sheet.
+function tickClock() {
+  const now = performance.now(), dt = Math.min(1, (now - (UI.clockAt || now)) / 1000);
+  UI.clockAt = now;
+  if (!RUN || !RUN.blitz || RUN.phase !== 'round' || !$('#game')) return;
+  if (UI.busy || document.hidden || SHEET) return;
+  const out = blitzTick(RUN, dt);
+  showClock();
+  if (out) {
+    clearInterval(UI.clock);
+    UI.busy = true;
+    saveAll();
+    sfx('lose');
+    fxShake($('#app'), 1.2);
+    fxBanner('Time!', 'Out of time', 'bad', 1400, true).then(() => { UI.busy = false; if (UI.screen === 'run' && RUN) render(); });
+  }
+}
+function showClock() {
+  const el = $('#g-time'), rd = RUN && RUN.round;
+  if (!el || !rd || rd.time == null) return;
+  const t = Math.ceil(rd.time);
+  el.innerHTML = `<span>Time</span><b class="num">${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</b>`;
+  el.classList.toggle('low', t <= 15);
+}
 function updateHud() {
   const rd = RUN && RUN.round;
   if (!rd || !$('#g-score')) return;
-  $('#g-score').textContent = fmt(rd.score);
-  const pct = clamp(rd.score / rd.target * 100, 0, 100);
-  $('#g-bar').style.width = pct + '%';
-  $('#g-barwrap').setAttribute('aria-valuenow', String(Math.round(pct)));
-  const pl = $('#g-plays');
-  pl.innerHTML = `<span>Plays</span><b class="num">${rd.playsLeft}</b>`;
-  pl.classList.toggle('low', rd.playsLeft === 1);
-  const free = flagsOf(RUN).has('perpetual');
-  const tw = $('#g-twists');
-  tw.innerHTML = `<span>Twists</span><b class="num">${free ? 'Free' : twistsLeft(RUN)}</b>`;
-  tw.classList.toggle('low', !free && twistsLeft(RUN) <= 2);
-  $('#g-bag').innerHTML = `<span>Bag</span><b class="num">${rd.bag.length}</b>`;
-  $('#g-bag').setAttribute('aria-label', `${rd.bag.length} stickers left in your bag. Show them`);
+  const pz = RUN.puzzle;
+  if (pz) {
+    const limit = rd.twists;
+    $('#g-bar').style.width = clamp(rd.twistsUsed / limit * 100, 0, 100) + '%';
+    $('#g-barwrap').setAttribute('aria-valuenow', String(Math.round(rd.twistsUsed / limit * 100)));
+    $('#g-plays').innerHTML = `<span>Twists used</span><b class="num">${rd.twistsUsed}</b>`;
+    $('#g-plays').classList.toggle('over', rd.twistsUsed > pz.par);
+    $('#g-twists').innerHTML = `<span>Left</span><b class="num">${twistsLeft(RUN)}</b>`;
+    $('#g-twists').classList.toggle('low', twistsLeft(RUN) <= 2);
+  } else {
+    $('#g-score').textContent = fmt(rd.score);
+    const pct = clamp(rd.score / rd.target * 100, 0, 100);
+    $('#g-bar').style.width = pct + '%';
+    $('#g-barwrap').setAttribute('aria-valuenow', String(Math.round(pct)));
+    const pl = $('#g-plays');
+    pl.innerHTML = `<span>Plays</span><b class="num">${rd.playsLeft}</b>`;
+    pl.classList.toggle('low', rd.playsLeft === 1);
+    const free = flagsOf(RUN).has('perpetual');
+    const tw = $('#g-twists');
+    tw.innerHTML = `<span>Twists</span><b class="num">${free ? 'Free' : twistsLeft(RUN)}</b>`;
+    tw.classList.toggle('low', !free && twistsLeft(RUN) <= 2);
+    $('#g-bag').innerHTML = `<span>Bag</span><b class="num">${rd.bag.length}</b>`;
+    $('#g-bag').setAttribute('aria-label', `${rd.bag.length} stickers left in your bag. Show them`);
+  }
+  showClock();
   $$('.top .money .mv').forEach(el => { el.textContent = RUN.coins; });
   $('#g-undo').disabled = UI.busy || !rd.undo.length || !!rd.pop;
   $('#g-play').disabled = UI.busy || RUN.phase !== 'round' || !!rd.pop;
@@ -490,7 +715,7 @@ function updatePreview() {
   say(`${name}, ${fmt(ev.total)}${pretty}`);
 }
 function frontWords() {
-  return faceStickers(RUN).map(s => (!s ? 'empty' : stickerName(s).replace(/ sticker$/, '').toLowerCase())).reduce((a, w, i) => a + (i % 3 ? ', ' : i ? '; ' : '') + w, '');
+  return faceStickers(RUN).map(s => (!s ? 'empty' : stickerName(s).replace(/ sticker$/, '').toLowerCase())).reduce((a, w, i) => a + (i % runN(RUN) ? ', ' : i ? '; ' : '') + w, '');
 }
 
 /* ---------- playing the front face ---------- */
@@ -498,10 +723,11 @@ const wait = ms => (UI.skip ? Promise.resolve() : sleep(ms));
 async function doPlay() {
   if (UI.busy || !RUN || RUN.phase !== 'round') return;
   if (RUN.round.pop) { toast('Put the popped cubie back first.'); sfx('nope'); return; }
+  if (RUN.puzzle) { checkPuzzle(); return; }
   if (UI.tool) cancelTool();
   if (UI.trick) closeTricks();
   const rd = RUN.round;
-  const frontSlots = viewFace(rd.orient, 'F');
+  const frontSlots = viewFace(rd.orient, 'F', rd.N || 3);
   const snap = {};
   for (const id of rd.cube) if (id != null) snap[id] = Object.assign({}, RUN.coll[id]);
   const st = HOST.state();
@@ -691,7 +917,7 @@ function closeTricks() {
   const g = $('#game');
   if (g) g.classList.remove('picking');
   if (RUN) swapTray();
-  fitSoon(true);
+  fitSoon(false);
   barBack();
 }
 const evWords = ev => (!ev || !ev.passes.length ? 'nothing' : `${ev.passes.length > 1 ? 'Multi-Solve' : PAT[ev.passes[ev.passes.length - 1].pid].name} +${fmt(ev.total)}`);
@@ -701,7 +927,7 @@ function trickBar() {
   const sel = UI.trick.sel;
   const list = RUN.tricks.map(t => {
     const d = TRICK[t.id];
-    return `<button type="button" class="tb-item${t.uid === sel ? ' on' : ''}" data-act="tricksel" data-uid="${t.uid}" aria-pressed="${t.uid === sel}">${sprImg(d.spr, 'trick', 26)}<span><b>${esc(d.name)}</b><small>${esc(d.moves)}</small></span></button>`;
+    return `<button type="button" class="tb-item${t.uid === sel ? ' on' : ''}" data-act="tricksel" data-uid="${t.uid}" aria-pressed="${t.uid === sel}">${sprImg(d.spr, 'trick', 24)}<b>${esc(d.name)}</b><small>${esc(d.moves)}</small></button>`;
   }).join('');
   let prev = 'Pick a trick: it does all its moves for one twist.', can = false;
   if (sel != null) {
@@ -709,7 +935,7 @@ function trickBar() {
     if (why) prev = why;
     else { can = true; prev = `After it: ${evWords(trickPreview(RUN, sel))} · now ${evWords(previewFace(RUN))}${trickFree(RUN) ? ' · free' : ''}`; }
   }
-  pb.innerHTML = `<div class="trick-bar panel"><div class="tb-list" role="group" aria-label="Your finger tricks">${list}</div>
+  pb.innerHTML = `<div class="trick-bar panel"><div class="tb-list${RUN.tricks.length > 1 ? ' many' : ''}" style="--k:${RUN.tricks.length}" role="group" aria-label="Your finger tricks">${list}</div>
     <div class="tb-row"><p class="tb-prev" aria-live="polite">${esc(prev)}</p><button type="button" class="btn b-grey sm" data-act="trickcancel">Close</button><button type="button" class="btn b-green sm" data-act="trickdo" ${can ? '' : 'disabled'}>Do it</button></div></div>`;
   fitSoon(true);
 }
@@ -1024,14 +1250,14 @@ function runStats() {
   const s = RUN.stats;
   return `<div class="panel stats" style="--p:2"><div class="counts">${cnt('Reached', exShort(RUN.ex).replace(` of ${EXHIBITIONS}`, ''))}${cnt('Best play', fmt(s.bestPlay))}</div>
     <div class="counts">${cnt('Rounds won', String(s.roundsWon))}${cnt('Points', fmt(s.points || 0))}</div>
-    <p class="muted small center">${RUN.daily ? 'Daily Scramble · ' : ''}${RUN.tier ? `${esc(TIERS[RUN.tier].name)} · ` : ''}${s.bestPid ? `Best pattern: ${esc(PAT[s.bestPid].name)} · ` : ''}Seed ${esc(RUN.seed)} · ${esc(CUBE[RUN.cubeType].name)} cube</p></div>`;
+    <p class="muted small center">${RUN.daily ? 'Daily Scramble · ' : ''}${RUN.blitz ? 'Blitz · ' : ''}${RUN.tier ? `${esc(TIERS[RUN.tier].name)} · ` : ''}${s.bestPid ? `Best pattern: ${esc(PAT[s.bestPid].name)} · ` : ''}Seed ${esc(RUN.seed)} · ${esc(CUBE[RUN.cubeType].name)} cube</p></div>`;
 }
 function scrOver() {
   if (!RUN.counted) { const fresh = noteRun(RUN) || []; finishRun(RUN, false); RUN.fresh = fresh; saveAll(); }
   const rd = RUN.round;
   const crit = rd && rd.critic ? CRITIC[rd.critic] : null;
   return `${topBar(exLabel(RUN.ex), 'Run over')}
-    <div class="result"><div class="stamp bad" aria-hidden="true">DNF</div><h2 class="big">${RUN.endless ? 'The rescrambles are over' : 'Did not finish'}</h2><p>${rd ? `You scored <b class="num">${fmt(rd.score)}</b> of ${fmt(rd.target)}${crit ? ` against ${esc(crit.name)}` : ''}.` : ''}</p></div>
+    <div class="result"><div class="stamp bad" aria-hidden="true">DNF</div><h2 class="big">${rd && rd.timedOut ? 'Out of time' : RUN.endless ? 'The rescrambles are over' : 'Did not finish'}</h2><p>${rd ? `You scored <b class="num">${fmt(rd.score)}</b> of ${fmt(rd.target)}${crit ? ` against ${esc(crit.name)}` : ''}.` : ''}</p></div>
     ${runStats()}${unlockNote()}
     <div class="spacer"></div>
     <div class="bottom-bar stack"><button type="button" class="btn b-orange big wide" data-act="new">New run</button><button type="button" class="btn b-grey wide" data-act="endrun">Title screen</button></div>`;
@@ -1056,9 +1282,12 @@ function scrBook() {
     body = `<p class="muted small">${seenN} of ${CHARMS.length} found. Charms join the book when you see them in a shop or pack.</p>
       <div class="book-grid">${CHARMS.map((c, i) => (META.seen.includes(c.id) ? cardHtml(cardLook('charm', c.id), { size: 'md', act: 'bookcharm', data: { id: c.id }, i: i % 10 }) : `<span class="card md unseen" style="--i:${i % 10}" role="img" aria-label="Not found yet">?</span>`)).join('')}</div>`;
   } else if (t === 'patterns') {
-    body = `<div class="list">${PATTERNS.map(p => `<div class="panel row-item">${mini(p.id)}<div class="ri-main"><b class="big">${esc(p.name)}</b><small>${esc(p.text)}</small></div><div class="ri-side num">${p.pts} × ${p.mult}<small>played ${META.patterns[p.id] || 0}</small></div></div>`).join('')}</div>
+    const plist = list => `<div class="list">${list.map(p => `<div class="panel row-item">${mini(p.id)}<div class="ri-main"><b class="big">${esc(p.name)}</b><small>${esc(p.text)}</small></div><div class="ri-side num">${p.pts} × ${p.mult}<small>played ${META.patterns[p.id] || 0}</small></div></div>`).join('')}</div>`;
+    body = `<div class="label">The 3×3 cubes</div>${plist(PATTERNS)}
       <div class="label">Pretty patterns · the whole cube</div>
-      <div class="list">${PRETTY.map(p => { const got = META.seen.includes('p:' + p.id); return `<div class="panel row-item">${prettyMini(p.id)}<div class="ri-main"><b class="big">${esc(p.name)}</b><small>${esc(p.text)}</small></div><div class="ri-side num">×${p.x}<small>${got ? 'found' : 'not yet'}</small></div></div>`; }).join('')}</div>`;
+      <div class="list">${PRETTY.map(p => { const got = META.seen.includes('p:' + p.id); return `<div class="panel row-item">${prettyMini(p.id)}<div class="ri-main"><b class="big">${esc(p.name)}</b><small>${esc(p.text)}</small></div><div class="ri-side num">×${p.x}<small>${got ? 'found' : 'not yet'}</small></div></div>`; }).join('')}</div>
+      <div class="label">The Pocket cube · 2×2</div>${plist(PATTERNS2)}
+      <div class="label">The Big cube · 4×4</div>${plist(PATTERNS4)}`;
   } else if (t === 'stickers') {
     const symName = { leaf: 'a leaf', sun: 'a sun', heart: 'a heart', cloud: 'a cloud', wave: 'waves', citrus: 'a slice of orange' };
     body = `<div class="list">${['plain', ...SPECIAL_KINDS].map((k, i) => `<div class="panel row-item">${stickerSVG({ c: i % 6, k }, 40)}<div class="ri-main"><b class="big">${esc(KINDS[k].name)}</b><small>${esc(KINDS[k].text)}</small></div></div>`).join('')}</div>
@@ -1099,7 +1328,7 @@ function scrBook() {
       <div class="counts">${cnt('Tricks done', fmt(META.tricks || 0))}${cnt('Rounds skipped', fmt(META.byes || 0))}${cnt('Pops', fmt(META.pops || 0))}</div>
       <div class="counts">${cnt('Medals', `${MEDALS.filter(m => META.medals[m.id]).length}/${MEDALS.length}`)}${cnt('Top tier', TIERS[META.tierWins.length ? Math.max(...META.tierWins) : 0].name + (META.tierWins.length ? '' : ' (no wins)'))}${cnt('Daily streak', String(dailyStreak(META.daily.days, dayKey())))}</div>
       ${META.bestPid ? `<p class="muted small center">Best play was a ${esc(PAT[META.bestPid].name)}</p>` : ''}</div>
-      ${META.history.length ? `<div class="label">Recent runs</div><div class="list">${META.history.map(h => `<div class="panel row-item"><span class="hist${h.won ? ' won' : ''}" aria-hidden="true">${h.won ? 'WIN' : h.ex}</span><div class="ri-main"><b class="big">${esc(h.won ? 'Solved the cube' : `Reached stage ${h.ex}`)}</b><small>${esc([h.daily ? 'Daily Scramble' : '', CUBE[h.cube] ? CUBE[h.cube].name : '', h.tier ? TIERS[h.tier].name : '', `seed ${h.seed}`, `best play ${fmt(h.best)}`].filter(Boolean).join(' · '))}</small></div></div>`).join('')}</div>` : ''}`;
+      ${META.history.length ? `<div class="label">Recent runs</div><div class="list">${META.history.map(h => `<div class="panel row-item"><span class="hist${h.won ? ' won' : ''}" aria-hidden="true">${h.won ? 'WIN' : h.ex}</span><div class="ri-main"><b class="big">${esc(h.won ? 'Solved the cube' : `Reached stage ${h.ex}`)}</b><small>${esc([h.daily ? 'Daily Scramble' : '', h.blitz ? 'Blitz' : '', CUBE[h.cube] ? CUBE[h.cube].name : '', h.tier ? TIERS[h.tier].name : '', `seed ${h.seed}`, `best play ${fmt(h.best)}`].filter(Boolean).join(' · '))}</small></div></div>`).join('')}</div>` : ''}`;
   }
   return `<div class="page-head"><button type="button" class="icon-btn" data-act="home" aria-label="Back">${icon('left')}</button><h1 class="big">Collection</h1></div>
     <div class="tabs" role="tablist">${tabs.map(([id, l]) => `<button type="button" role="tab" aria-selected="${t === id}" data-act="booktab" data-id="${id}">${l}</button>`).join('')}</div>
@@ -1212,19 +1441,23 @@ function tricksSheet() {
 }
 function menuSheet() {
   const inRun = UI.screen === 'run' && RUN;
+  const pz = inRun && RUN.puzzle;
   openSheet(`${sheetHead('', 'Menu')}
     <div class="menu-list">
       <button type="button" class="btn b-grey wide" data-act="howto">${icon('help')}How to play</button>
       <button type="button" class="btn b-grey wide" data-act="pats">${icon('map')}Patterns and scores</button>
-      ${inRun ? `<button type="button" class="btn b-grey wide" data-act="coll">${icon('book')}Your sticker collection</button>` : ''}
+      ${inRun && !pz ? `<button type="button" class="btn b-grey wide" data-act="coll">${icon('book')}Your sticker collection</button>` : ''}
+      ${pz ? `<button type="button" class="btn b-grey wide" data-act="restart">${icon('undo')}Start this puzzle again</button><button type="button" class="btn b-grey wide" data-act="list">${icon('puzzle')}All puzzles</button>` : ''}
       <button type="button" class="btn b-grey wide" data-act="settings">${icon('gear')}Settings</button>
       <button type="button" class="btn b-grey wide" data-act="home">Title screen</button>
-      ${inRun && !['over', 'won'].includes(RUN.phase) ? `<button type="button" class="btn b-red wide" data-act="abandon">${icon('flag')}Give up this run</button>` : ''}
+      ${inRun && !pz && !['over', 'won'].includes(RUN.phase) ? `<button type="button" class="btn b-red wide" data-act="abandon">${icon('flag')}Give up this run</button>` : ''}
     </div>`, {
     label: 'Menu',
     act: {
       howto: () => howtoSheet(), pats: () => patternsSheet(), coll: () => bagSheet(true), settings: () => settingsSheet(),
       home: (a, e, sh) => { sh.close(); cancelTool(); go('home'); },
+      restart: (a, e, sh) => { sh.close(); startPuzzle(RUN.puzzle.n); },
+      list: (a, e, sh) => { sh.close(); go('puzzles'); },
       abandon: (a, e, sh) => {
         if (a.dataset.sure !== '1') { a.dataset.sure = '1'; a.textContent = 'Tap again to give up the run'; return; }
         sh.close(); finishRun(RUN, false); RUN = null; saveAll(); go('home');
@@ -1233,12 +1466,14 @@ function menuSheet() {
   });
 }
 function patternsSheet() {
-  openSheet(`${sheetHead('', 'Patterns', 'Points × mult, at your level')}<div class="list">${PATTERNS.slice().reverse().map(p => {
+  const N = RUN ? runN(RUN) : 3;
+  const pretty = N === 3 ? PRETTY : PRETTY.filter(p => p.id === 'solved');
+  openSheet(`${sheetHead('', 'Patterns', `${N === 3 ? 'Points' : N === 2 ? 'Pocket cube · points' : 'Big cube · points'} × mult, at your level`)}<div class="list">${runPatterns().slice().reverse().map(p => {
     const L = lvl(p.id);
     return `<div class="panel row-item">${mini(p.id)}<div class="ri-main"><b class="big">${esc(p.name)}${L > 1 ? ` · level ${L}` : ''}</b><small>${esc(p.text)}</small></div><div class="ri-side num">${p.pts + (L - 1) * p.lp} × ${p.mult + (L - 1) * p.lm}</div></div>`;
   }).join('')}</div><p class="muted small">Each sticker that scores adds 5 points. The best pattern on the front face is the one that plays.</p>
     <div class="label">Pretty patterns · the whole cube, when you play</div>
-    <div class="list">${PRETTY.map(p => `<div class="panel row-item">${prettyMini(p.id)}<div class="ri-main"><b class="big">${esc(p.name)}</b><small>${esc(p.text)}</small></div><div class="ri-side num">×${p.x}</div></div>`).join('')}</div>`, { label: 'Patterns' });
+    <div class="list">${pretty.map(p => `<div class="panel row-item">${prettyMini(p.id)}<div class="ri-main"><b class="big">${esc(p.name)}</b><small>${esc(p.text)}</small></div><div class="ri-side num">×${p.x}</div></div>`).join('')}</div>`, { label: 'Patterns' });
 }
 function bagSheet(all) {
   const rd = RUN.round;
@@ -1254,8 +1489,10 @@ function bagSheet(all) {
 function mapSheet() {
   const st = HOST.state();
   if (!st) return;
+  const rd = RUN && RUN.round, scr = rd && !RUN.puzzle && rd.scramble && rd.scramble.length ? scrambleText(rd.scramble, rd.N || 3) : '';
   openSheet(`${sheetHead('', 'The whole cube', 'Laid flat, as you’re holding it')}<canvas class="net-big" id="netbig" width="380" height="285"></canvas>
-    <p class="muted small">The front face is outlined. Drag a row to twist it; drag beside the cube to turn it.</p>`, { label: 'The whole cube' });
+    <p class="muted small">The front face is outlined. Drag a row to twist it; drag beside the cube to turn it.</p>
+    ${scr ? `<div class="scramble"><div class="label">This round’s scramble</div><p class="scr-moves">${esc(scr)}</p><p class="muted small">A real scramble, from a solved cube held white on top, green in front${(rd.N || 3) === 4 ? ' (2R is the layer next to R)' : ''}. So you can solve it: a Solved cube is the best pretty pattern, ×${PRETTY_BY.solved.x}.</p></div>` : ''}`, { label: 'The whole cube' });
   const c = $('#netbig');
   const w = Math.min(380, c.getBoundingClientRect().width || 380);
   drawNet(c, st, w, w * 0.75, { symbols: true, labels: true });
@@ -1264,8 +1501,11 @@ function howtoSheet() {
   openSheet(`${sheetHead('', 'How to play')}<div class="howto">
     <p>Cubist is a roguelike played on a twisting cube. A run has eight stages, named after the steps of a beginner’s solve, from White Cross to Final Solve. Each stage has Round 1, Round 2 and a Boss.</p>
     <h3 class="big">Twist</h3><p>Drag a row or column to twist it: it follows your finger and snaps into place. You get about 15 twists a round, and undo is free until you play. Drag beside the cube, or tap the arrows, to turn the whole cube. Turning is always free.</p>
+    <h3 class="big">A real cube</h3><p>Every round starts as a real scramble: each colour’s stickers start on their own face, white on top and green in front, and then the cube is scrambled. So you could solve it, and a Solved cube is the best pretty pattern of all. The map shows the round’s scramble. When stickers peel off, new ones from your bag drop in where they were.</p>
+    <h3 class="big">The title cube</h3><p>The cube on the title screen is a real one too: twist it and solve it. Your first is only a few twists from solved. Scramble gives it a proper 25-twist scramble, and the clock starts when you first twist; your best time is kept. It stays as you left it, so you can come back to a solve.</p>
     <h3 class="big">Play the front face</h3><p>The face pointing at you is your hand. Its best pattern scores: points × mult. Then those stickers peel off and new ones drop in from your bag. You get 4 plays to reach the round’s target.</p>
     <ul>${PATTERNS.slice().reverse().map(p => `<li><b>${esc(p.name)}</b> (${p.pts} × ${p.mult}): ${esc(p.text)}</li>`).join('')}</ul>
+    <h3 class="big">Pocket and Big cubes</h3><p>Beat stage 2 to open the Pocket cube (2×2) and reach stage 5 for the Big cube (4×4). Each has patterns of its own: open Patterns and scores during a run to see them. Charms and bosses that need a middle layer or a centre don’t turn up on the Pocket cube.</p>
     <h3 class="big">Stickers</h3><p>Plain stickers score 5 points. Special stickers do more:</p>
     <ul>${SPECIAL_KINDS.map(k => `<li><b>${esc(KINDS[k].name)}</b>: ${esc(KINDS[k].text)}</li>`).join('')}</ul>
     <p>A sticker can also have a finish, on top of its kind. Find them in sticker packs, or put them on with tools:</p>
@@ -1281,6 +1521,8 @@ function howtoSheet() {
     <h3 class="big">Competition tiers</h3><p>Win a run to open the next tier, from Club to Worlds. Each is harder than the last:</p>
     <ul>${TIERS.map(t => `<li><b>${esc(t.name)}</b>: ${esc(t.text)}</li>`).join('')}</ul>
     <h3 class="big">Medals and styles</h3><p>There are ${MEDALS.length} medals to earn, bronze, silver and gold. Some unlock a new look: a white, stickerless, carbon or gold cube, a new mat, or new backs for pack cards. Pick them in Collection, under Style.</p>
+    <h3 class="big">Puzzles</h3><p>${PUZZLE_COUNT} puzzles, from the title screen. Each cube is a few twists away from a pattern: make it on the front face, then tap Check. Do it in par (the fewest twists) for 3 stars. Solve one to open the next. Your run waits while you play.</p>
+    <h3 class="big">Blitz</h3><p>Pick Blitz on the New run screen to play every round against the clock: ${blitzTime(0)} seconds a round, ${blitzTime(2)} for a boss. The clock stops while a play scores. Run out of time and the run is over; win with seconds to spare and you get $1 for every 10.</p>
   </div>`, { label: 'How to play' });
 }
 function settingsSheet() {
@@ -1293,7 +1535,7 @@ function settingsSheet() {
     ${sw('symbols', 'Colour symbols', 'A small symbol on every sticker, so colour is never the only clue', SET.symbols)}
     ${sw('retro', 'Retro screen', 'Scanlines and darker corners, like an old arcade screen', SET.retro)}
     ${sw('pixelText', 'Pixel text', 'Turn off for an easier-to-read font in longer text', SET.pixelText)}
-    ${fullOK() ? sw('fullscreen', 'Full screen', 'Hide the browser’s bars while you play. Back leaves full screen.', SET.fullscreen) : ''}
+    ${fullOK() ? sw('fullscreen', 'Full screen', 'Hide the phone’s status and navigation bars, and the browser’s, while you play. Back leaves full screen.', SET.fullscreen) : ''}
     ${seg('motion', 'Motion', [['auto', 'Auto'], ['reduced', 'Less']])}
     <div class="btn-row"><button type="button" class="btn b-grey" data-act="reset">Reset progress</button></div>
     <div class="about"><p>Cubist ${APP_VERSION}. Everything is saved on this phone only. Works offline.</p>
@@ -1361,12 +1603,15 @@ const ACT = {
     if (i > META.tier) { toast(esc(`Win at ${TIERS[i - 1].name} to open ${TIERS[i].name}.`)); sfx('nope'); return; }
     UI.newTier = i; sfx('tap'); render();
   },
+  pickmode: a => { UI.newBlitz = a.dataset.v === '1'; sfx('tap'); render(); },
+  puzzles: () => go('puzzles'),
+  puzzle: a => { const n = +a.dataset.n; if (!puzzleOpen(n)) { toast(esc(`Solve puzzle ${n - 1} to open this one.`)); sfx('nope'); return; } startPuzzle(n); },
   startrun: () => {
     if (RUN && !RUN.counted) finishRun(RUN, false);
     const seed = ($('#seed') && $('#seed').value.trim()) || '';
     const tier = Math.min(UI.newTier || 0, META.tier);
     META.lastTier = tier;
-    RUN = newRun({ cube: UI.newCube, seed: seed || undefined, tier });
+    RUN = newRun({ cube: UI.newCube, seed: seed || undefined, tier, blitz: !!UI.newBlitz });
     noteRun(RUN);
     UI.screen = 'run';
     sfx('buy');
@@ -1449,10 +1694,23 @@ const ACT = {
   packtake: () => packTake(),
   packskip: () => { skipPack(RUN); UI.packPick = null; sfx('tap'); render(); },
   fullscreen: () => { const on = !isFull(); SET.fullscreen = on; saveSoon(); goFull(on); },
+  pundo: () => practiceUndo(),
+  pscramble: a => {
+    // mid-solve, a second tap to be sure
+    if (practice().going && practice().moves > 0 && a.dataset.sure !== '1') {
+      a.dataset.sure = '1'; a.querySelector('span').textContent = 'Sure?'; sfx('tap');
+      clearTimeout(UI.pSureT);
+      UI.pSureT = setTimeout(() => { if (a.isConnected) { a.dataset.sure = ''; a.querySelector('span').textContent = 'Scramble'; } }, 2600);
+      return;
+    }
+    clearTimeout(UI.pSureT);
+    a.dataset.sure = ''; a.querySelector('span').textContent = 'Scramble';
+    practiceScramble();
+  },
   noop: () => {},
 };
 // With Full screen on, starting or carrying on a run on a phone hides the browser's bars again.
-const FULL_ACTS = new Set(['continue', 'new', 'startrun', 'daily', 'start', 'play', 'collect', 'leave', 'keepgoing']);
+const FULL_ACTS = new Set(['continue', 'new', 'startrun', 'daily', 'start', 'play', 'collect', 'leave', 'keepgoing', 'puzzles', 'puzzle', 'pscramble']);
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-act]');
   if (!a || a.closest('#sheet-root')) return;
@@ -1470,17 +1728,25 @@ const onFull = () => {
 document.addEventListener('fullscreenchange', onFull);
 document.addEventListener('webkitfullscreenchange', onFull);
 // Keys, for playing on a computer: arrows turn the cube, R U F L D B M E S twist (Shift for the other way), Enter plays, Z undoes.
+// On the title screen the same keys work the title cube.
 document.addEventListener('keydown', e => {
-  if (UI.screen !== 'run' || !RUN || RUN.phase !== 'round' || SHEET || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
+  if (SHEET || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
   const arrows = { ArrowLeft: [1, -1], ArrowRight: [1, 1], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  const k = e.key.toUpperCase();
+  if (UI.screen === 'home' && UI.show && UI.show.opts.practice) {
+    if (arrows[e.key]) { e.preventDefault(); UI.show.settleSpin(true); UI.show.spinning = false; UI.show.commitTurn(...arrows[e.key]); return; }
+    if (e.key === 'z' || e.key === 'Z' || e.key === 'Backspace') { e.preventDefault(); practiceUndo(); return; }
+    if (NOTATION[k] && /^[RLUDFBMES]$/.test(k)) { e.preventDefault(); UI.show.settleSpin(true); UI.show.spinning = false; const [axis, layer, dir] = NOTATION[k]; UI.show.commitTwist(axis, layer, e.shiftKey ? -dir : dir); }
+    return;
+  }
+  if (UI.screen !== 'run' || !RUN || RUN.phase !== 'round') return;
   if (arrows[e.key]) { e.preventDefault(); if (UI.view) UI.view.commitTurn(...arrows[e.key]); return; }
   if (e.key === 'Enter' && !e.repeat && document.activeElement && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); doPlay(); return; }
   if (e.key === 'z' || e.key === 'Z' || e.key === 'Backspace') { e.preventDefault(); ACT.undo(); return; }
-  const k = e.key.toUpperCase();
   if (NOTATION[k] && /^[RLUDFBMES]$/.test(k) && UI.view) {
     e.preventDefault();
     const [axis, layer, dir] = NOTATION[k];
-    UI.view.commitTwist(axis, layer, e.shiftKey ? -dir : dir);
+    const L = keyLayer(layer, runN(RUN));
+    if (L != null) UI.view.commitTwist(axis, L, e.shiftKey ? -dir : dir);
   }
 });

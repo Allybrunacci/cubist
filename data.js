@@ -376,20 +376,28 @@ const PACKS = [
 const PACK = Object.fromEntries(PACKS.map(p => [p.id, p]));
 
 /* ---------- finger tricks: a few moves you know by heart, done for one twist ----------
-   Moves are as you see the cube, outer faces only. Mirror Cube turns each move the other way. */
+   Moves are written the way a cuber does them, outer faces only, and each trick has the hold a real solve uses:
+   the triggers with your face held face down (tipped toward you, so its top edge is nearest you), the last-layer
+   tricks with it face up (tipped away, its bottom edge nearest you). The hold swaps U, D, F and B for the faces they
+   are as you see the cube; R and L stay put. Pons is the same either way. Mirror Cube turns each move the other way. */
+const HOLDS = {
+  down: { name: 'Face down', map: { D: 'F', F: 'U', U: 'B', B: 'D' } },
+  up: { name: 'Face up', map: { U: 'F', F: 'D', D: 'B', B: 'U' } },
+  any: { name: 'Either way up', map: {} },
+};
 const TRICKS = [
-  { id: 'trigger', name: 'Trigger', moves: "R U R' U'", rarity: R.C, cost: 4, spr: 'cw', about: 'Speedcubing’s favourite four moves.' },
-  { id: 'lefttrigger', name: 'Left Trigger', moves: "L' U' L U", rarity: R.C, cost: 4, spr: 'ccw', about: 'The same, mirrored for your left hand.' },
-  { id: 'sledge', name: 'Sledgehammer', moves: "R' F R F'", rarity: R.C, cost: 4, spr: 'clawhammer', about: 'Swings the right and front faces.' },
-  { id: 'hedge', name: 'Hedgeslammer', moves: "F R' F' R", rarity: R.C, cost: 4, spr: 'hammerdrop', about: 'The sledgehammer, the other way round.' },
-  { id: 'backtrigger', name: 'Back Trigger', moves: "U R U' R'", rarity: R.C, cost: 4, spr: 'spiralarrow', about: 'The top first, then the right side.' },
-  { id: 'downtrigger', name: 'Down Trigger', moves: "R' D' R D", rarity: R.C, cost: 4, spr: 'thumbdown', about: 'Works the bottom right corner.' },
-  { id: 'double', name: 'Double Trigger', moves: "R U R' U' R U R' U'", rarity: R.U, cost: 5, spr: 'juggler', about: 'Two triggers, back to back.' },
-  { id: 'wrapped', name: 'Wrapped Trigger', moves: "F R U R' U' F'", rarity: R.U, cost: 5, spr: 'wrapstar', about: 'A trigger wrapped in a front turn.' },
-  { id: 'insert', name: 'Corner Insert', moves: "U R U' R' U' F' U F", rarity: R.U, cost: 5, spr: 'jigsawbox', about: 'Drops a corner and an edge in together.' },
-  { id: 'edgecycle', name: 'Edge Cycle', moves: "R U' R U R U R U' R' U' R2", rarity: R.R, cost: 6, spr: 'cycle', about: 'Moves three top edges round, one place each.' },
-  { id: 'cornercycle', name: 'Corner Cycle', moves: "R U' L' U R' U' L U", rarity: R.R, cost: 6, spr: 'starcycle', about: 'Moves three top corners round, one place each.' },
-  { id: 'pons', name: 'Pons Asinorum', moves: 'R2 L2 U2 D2 F2 B2', rarity: R.R, cost: 6, spr: 'face:pons', about: 'A half turn of every face. On a solved cube, a checkerboard.' },
+  { id: 'trigger', name: 'Trigger', moves: "R U R' U'", hold: 'down', rarity: R.C, cost: 4, spr: 'cw', about: 'Speedcubing’s favourite four moves.' },
+  { id: 'lefttrigger', name: 'Left Trigger', moves: "L' U' L U", hold: 'down', rarity: R.C, cost: 4, spr: 'ccw', about: 'The same, mirrored for your left hand.' },
+  { id: 'sledge', name: 'Sledgehammer', moves: "R' F R F'", hold: 'down', rarity: R.C, cost: 4, spr: 'clawhammer', about: 'Swings the right and front faces.' },
+  { id: 'hedge', name: 'Hedgeslammer', moves: "F R' F' R", hold: 'down', rarity: R.C, cost: 4, spr: 'hammerdrop', about: 'The sledgehammer, the other way round.' },
+  { id: 'backtrigger', name: 'Back Trigger', moves: "U R U' R'", hold: 'down', rarity: R.C, cost: 4, spr: 'spiralarrow', about: 'The top first, then the right side.' },
+  { id: 'downtrigger', name: 'Down Trigger', moves: "R' D' R D", hold: 'up', rarity: R.C, cost: 4, spr: 'thumbdown', about: 'Works the bottom right corner.' },
+  { id: 'double', name: 'Double Trigger', moves: "R U R' U' R U R' U'", hold: 'down', rarity: R.U, cost: 5, spr: 'juggler', about: 'Two triggers, back to back.' },
+  { id: 'wrapped', name: 'Wrapped Trigger', moves: "F R U R' U' F'", hold: 'up', rarity: R.U, cost: 5, spr: 'wrapstar', about: 'A trigger wrapped in a front turn.' },
+  { id: 'insert', name: 'Corner Insert', moves: "U R U' R' U' F' U F", hold: 'up', rarity: R.U, cost: 5, spr: 'jigsawbox', about: 'Drops a corner and an edge in together.' },
+  { id: 'edgecycle', name: 'Edge Cycle', moves: "R U' R U R U R U' R' U' R2", hold: 'up', rarity: R.R, cost: 6, spr: 'cycle', about: 'Moves three edges of your face round.' },
+  { id: 'cornercycle', name: 'Corner Cycle', moves: "R' F R' B2 R F' R' B2 R2", hold: 'up', rarity: R.R, cost: 6, spr: 'starcycle', about: 'Moves three corners of your face round.' },
+  { id: 'pons', name: 'Pons Asinorum', moves: 'R2 L2 U2 D2 F2 B2', hold: 'any', rarity: R.R, cost: 6, spr: 'face:pons', about: 'A half turn of every face. On a solved cube, a checkerboard.' },
 ];
 for (const t of TRICKS) {
   t.n = t.moves.split(' ').length;

@@ -409,10 +409,14 @@ function trickBlocked(r, uid) {
   if (activeCritic(r) === 'collector' && !free && r.coins < 1) return `${CRITIC.collector.name} charges $1 a twist, and you’re out of money.`;
   return '';
 }
-// A trick's moves as they'll really happen, as you see the cube: Mirror Cube turns each one the other way.
+// A trick's moves as they'll really happen, as you see the cube. Tricks are written as a cuber does them, so the
+// trick's hold (face down or face up, see HOLDS) swaps U, D, F and B for the faces they are as you see the cube.
+// Mirror Cube then turns each move the other way.
 function trickMoves(r, id) {
   const mirror = activeCritic(r) === 'contrarian';
-  return parseMoves(TRICK[id].moves, runN(r)).map(m => ({ axis: m.axis, layer: m.layer, dir: mirror ? -m.dir : m.dir, twice: m.twice }));
+  const map = HOLDS[TRICK[id].hold].map;
+  const moves = TRICK[id].moves.replace(/[UDFB]/g, f => map[f] || f);
+  return parseMoves(moves, runN(r)).map(m => ({ axis: m.axis, layer: m.layer, dir: mirror ? -m.dir : m.dir, twice: m.twice }));
 }
 function applyTrick(cube, orient, moves) {
   let c = cube;

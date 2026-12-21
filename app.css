@@ -319,23 +319,23 @@ button.count { color: var(--ink); min-height: 44px; }
 .pb-top { display: flex; align-items: center; gap: 8px; }
 .pb-btns { display: flex; gap: 8px; }
 .pb-btns .btn { flex: 1; }
-.trick-bar { display: grid; gap: 8px; background: #0F3438; }
-/* Every trick shows with its moves: nothing to swipe. One trick is a row; two or three sit side by side. */
-.tb-list { display: grid; gap: 5px; padding: 2px; }
-.tb-item { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 8px; min-height: 40px; padding: 4px 10px 3px 6px; border-radius: 9px; background: var(--panel-in); border: 3px solid var(--edge); color: var(--ink); text-align: left; }
+.trick-bar { display: grid; gap: 6px; background: #0F3438; }
+/* Every trick is a name to tap, 44px tall even on two lines: nothing to swipe. The one you pick shows how it's held
+   and its moves beside the face it leaves. Close is the × at the end of the row. */
+.tb-top { display: flex; gap: 5px; }
+.tb-list { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(var(--k, 1), minmax(0, 1fr)); gap: 5px; }
+.tb-item { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 44px; padding: 2px 3px; border-radius: 9px; background: var(--panel-in); border: 3px solid var(--edge); color: var(--ink); text-align: center; }
 .tb-item.on { border-color: #2CD4E0; box-shadow: 0 0 0 2px rgba(44,212,224,.35); background: #12464B; }
-.tb-item b { display: block; font: 19px/1 var(--f-big); text-transform: uppercase; font-weight: 400; white-space: nowrap; }
-.tb-item small { display: block; font-size: 12px; line-height: 1.2; color: #9BE8EE; text-align: right; }
-.tb-list.many { grid-template-columns: repeat(var(--k, 2), minmax(0, 1fr)); }
-.tb-list.many .tb-item { grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: center; text-align: center; gap: 2px; padding: 4px 4px 3px; }
+.tb-item b { display: block; min-width: 0; font: 16px/1.05 var(--f-big); text-transform: uppercase; font-weight: 400; }
 .tb-list.many .tb-item .spr { display: none; }
-.tb-list.many .tb-item b { font-size: 17px; white-space: normal; }
-.tb-list.many .tb-item small { font-size: 11.5px; line-height: 1.15; text-align: center; }
+.trick-bar .btn.tb-x { flex: none; min-width: 44px; padding: 0 8px; font-size: 26px; line-height: 1; }
 .tb-row { display: flex; align-items: center; gap: 8px; }
-.tb-prev { flex: 1; min-width: 0; font-size: 13px; line-height: 1.25; }
-.trick-bar .btn.sm { min-height: 44px; }
+.tb-info { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.tb-how, .tb-prev { margin: 0; font-size: 14px; line-height: 1.2; }
+.tb-how { color: #9BE8EE; }
+.trick-bar .btn.sm { min-height: 44px; min-width: 44px; }
 .tb-after { flex: none; display: grid; justify-items: center; gap: 3px; margin: 0; }
-.tb-after figcaption { font-size: 14px; line-height: 1; font-weight: 700; color: #9BE8EE; }
+.tb-after figcaption { font-size: 14px; line-height: 1.45; font-weight: 700; color: #9BE8EE; }
 .tb-face { display: grid; grid-template-columns: repeat(var(--n, 3), var(--px, 18px)); gap: 1px; }
 .tb-face > svg, .tb-gap { display: block; width: var(--px, 18px); height: var(--px, 18px); }
 .tb-gap { border: 2px dashed rgba(255, 255, 255, .55); border-radius: 4px; }
@@ -641,17 +641,10 @@ html.calm .pack-view .card .cback { display: none !important; }
 .app.t2 .event .btn-row .btn { min-height: 44px; font-size: 22px; }
 .app.t3 .bye-line span { display: none; }
 .app.t3 .bye-line.later { display: none; }
-.app.t2 .tb-list { gap: 4px; }
-.app.t2 .tb-item { min-height: 36px; padding-top: 2px; padding-bottom: 1px; }
-.app.t3 .tb-item { min-height: 32px; padding: 1px 8px 0 4px; }
-.app.t3 .tb-item b { font-size: 17px; }
-.app.t3 .trick-bar { gap: 5px; padding: 5px 8px; }
-.app.t3 .trick-bar .btn.sm { min-height: 36px; }
-.app.t3 .tb-list.many { gap: 4px; }
-.app.t3 .tb-list.many .tb-item { padding: 3px 4px 2px; gap: 1px; }
-.app.t3 .tb-list.many .tb-item b { font-size: 16px; }
-.app.t3 .tb-list.many .tb-item small { font-size: 11px; }
-.app.t3 .tb-prev { font-size: 12px; }
+.app.t2 .trick-bar { gap: 5px; }
+.app.t2 .tb-after figcaption { display: none; }
+.app.t3 .trick-bar { padding: 5px 8px; }
+.app.t3 .tb-row { gap: 6px; }
 .app.t2 .d-main p { font-size: 12px; line-height: 1.25; margin: 3px 0 4px; }
 .app.t2 .d-act .btn { min-width: 76px; padding: 6px 8px 4px; font-size: 24px; }
 .app.t3 .d-main b { font-size: 22px; }

@@ -36,7 +36,7 @@ const stickerText = s => KINDS[s.k].text + (s.f && FINISHES[s.f] ? ` ${FINISHES[
 function cardLook(type, id, o) {
   if (type === 'charm') { const d = CHARM[id]; return { spr: d.spr, pal: d.rarity, rim: RARITY_RIM[d.rarity], name: d.name, text: d.text, kind: `${RARITY[d.rarity]} charm`, badge: BADGE[d.rarity] }; }
   if (type === 'tool') { const d = TOOL[id]; return { spr: d.spr, pal: 'tool', rim: '#FF9A1F', name: d.name, text: d.text, kind: 'Tool · used once', badge: BADGE.tool }; }
-  if (type === 'trick') { const d = TRICK[id]; return { spr: d.spr, pal: 'trick', rim: '#2CD4E0', name: d.name, text: `${d.moves}. ${d.text}`, kind: 'Finger trick · keep it', badge: BADGE.trick, cls: 'trk' }; }
+  if (type === 'trick') { const d = TRICK[id]; return { spr: d.spr, pal: 'trick', rim: '#2CD4E0', name: d.name, text: `${HOLDS[d.hold].name}: ${d.moves}. ${d.text}`, kind: 'Finger trick · keep it', badge: BADGE.trick, cls: 'trk' }; }
   if (type === 'study') { const d = STUDY[id]; return { spr: d.spr, pal: 1, rim: '#2EB35A', name: d.name, text: `${d.text} Now level ${lvl(d.pid)}.`, kind: `Algorithm · ${PAT[d.pid].name}`, badge: BADGE.alg }; }
   if (type === 'pack') { const d = PACK[id]; return { spr: d.spr, pal: 'white', rim: '#0B1117', name: d.name, text: d.text, kind: 'Pack', badge: BADGE.pack, cls: 'pack pk-' + id }; }
   if (type === 'upgrade') { const d = UPGRADE[id]; return { spr: d.spr, pal: 'gold', rim: '#FFC93D', name: d.name, text: d.text, kind: 'Upgrade · lasts all run', badge: BADGE.upgrade, cls: 'upg' }; }
@@ -945,11 +945,15 @@ function trickBar() {
   const pb = $('#g-pick');
   if (!pb || !UI.trick || !RUN.round) return;
   const sel = UI.trick.sel;
+  // The two long one-word names may break, with a hyphen, when three tricks share a narrow phone.
+  const pickName = s => esc(s).replace('Sledgehammer', 'Sledge&shy;hammer').replace('Hedgeslammer', 'Hedge&shy;slammer');
   const list = RUN.tricks.map(t => {
     const d = TRICK[t.id];
-    return `<button type="button" class="tb-item${t.uid === sel ? ' on' : ''}" data-act="tricksel" data-uid="${t.uid}" aria-pressed="${t.uid === sel}">${sprImg(d.spr, 'trick', 24)}<b>${esc(d.name)}</b><small>${esc(d.moves)}</small></button>`;
+    return `<button type="button" class="tb-item${t.uid === sel ? ' on' : ''}" data-act="tricksel" data-uid="${t.uid}" aria-pressed="${t.uid === sel}">${sprImg(d.spr, 'trick', 24)}<b>${pickName(d.name)}</b></button>`;
   }).join('');
-  let prev = 'Pick a trick: it does all its moves for one twist.', can = false, after = '', off = '';
+  let prev = 'Pick a trick: it does all its moves for one twist.', can = false, after = '', off = '', how = '';
+  const picked = RUN.tricks.find(t => t.uid === sel);
+  if (picked) { const d = TRICK[picked.id]; how = `<p class="tb-how">${esc(`${HOLDS[d.hold].name}: ${d.moves}`)}</p>`; }
   if (sel != null) {
     const why = trickBlocked(RUN, sel);
     if (why) prev = why;
@@ -961,8 +965,8 @@ function trickBar() {
       else if (ev) off = `<span class="tb-off">Face preview off at ${esc(TIERS[RUN.tier || 0].name)}</span>`;
     }
   }
-  pb.innerHTML = `<div class="trick-bar panel"><div class="tb-list${RUN.tricks.length > 1 ? ' many' : ''}" style="--k:${RUN.tricks.length}" role="group" aria-label="Your finger tricks">${list}</div>
-    <div class="tb-row">${after}<p class="tb-prev" aria-live="polite">${esc(prev)}${off}</p><button type="button" class="btn b-grey sm" data-act="trickcancel">Close</button><button type="button" class="btn b-green sm" data-act="trickdo" ${can ? '' : 'disabled'}>Do it</button></div></div>`;
+  pb.innerHTML = `<div class="trick-bar panel"><div class="tb-top"><div class="tb-list${RUN.tricks.length > 1 ? ' many' : ''}" style="--k:${RUN.tricks.length}" role="group" aria-label="Your finger tricks">${list}</div><button type="button" class="btn b-grey sm tb-x" data-act="trickcancel" aria-label="Close">×</button></div>
+    <div class="tb-row">${after}<div class="tb-info">${how}<p class="tb-prev" aria-live="polite">${esc(prev)}${off}</p></div><button type="button" class="btn b-green sm" data-act="trickdo" ${can ? '' : 'disabled'}>Do it</button></div></div>`;
   fitSoon(true);
 }
 // Do the trick: the rules move the stickers at once, then the screen plays the moves one by one.
@@ -1453,7 +1457,7 @@ function tricksSheet() {
       const d = TRICK[t.id];
       return `<div class="panel row-item">${sprImg(d.spr, 'trick', 36)}<div class="ri-main"><b class="big">${esc(d.name)}</b><small class="moves">${esc(d.moves)}</small><small>${esc(d.about)}</small></div><button type="button" class="btn b-orange sm" data-act="sell" data-uid="${t.uid}" ${canSell() ? '' : 'disabled'}>Sell $${TRICK_SELL}</button></div>`;
     }).join('') || '<p class="muted">No finger tricks yet. Look for them in the shop and in Trick Packs.</p>'}</div>
-    <p class="muted small">${RUN.phase === 'round' ? 'Tap the trick card by your tools to do one.' : 'Do them during a round: tap the trick card by your tools.'} Moves are as you see the cube: R is the right face, U the top, F the front; a ’ turns it the other way, a 2 turns it twice.</p>`;
+    <p class="muted small">${RUN.phase === 'round' ? 'Tap the trick card by your tools to do one.' : 'Do them during a round: tap the trick card by your tools.'} Each trick says how a cuber holds the cube for it: Face down puts your face on the bottom, its top edge nearest you; Face up puts it on top, its bottom edge nearest you. Then R is the right face, U the top, F the front; a ’ turns it the other way, a 2 turns it twice.</p>`;
   openSheet(html(), {
     label: 'Finger tricks',
     act: {
@@ -1538,7 +1542,7 @@ function howtoSheet() {
     <ul>${SPECIAL_KINDS.map(k => `<li><b>${esc(KINDS[k].name)}</b>: ${esc(KINDS[k].text)}</li>`).join('')}</ul>
     <p>A sticker can also have a finish, on top of its kind. Find them in sticker packs, or put them on with tools:</p>
     <ul>${FINISH_IDS.map(f => `<li><b>${esc(FINISHES[f].name)}</b>: ${esc(FINISHES[f].text)}</li>`).join('')}</ul>
-    <h3 class="big">Finger tricks</h3><p>A finger trick is a few moves you know by heart, like R U R’ U’. Buy them in the shop or find them in Trick Packs, and keep them all run (you have room for ${BASE.trickSlots}). In a round, tap the trick card by your tools, pick a trick and see what the front face would play after it, then Do it: all its moves happen for just one twist. Beside the score, After shows the face the trick leaves (not from Continental up). Moves are as you see the cube: R is the right face, L the left, U the top, D the bottom, F the front, B the back; a ’ turns it the other way and a 2 turns it twice.</p>
+    <h3 class="big">Finger tricks</h3><p>A finger trick is a few moves you know by heart, like R U R’ U’. Buy them in the shop or find them in Trick Packs, and keep them all run (you have room for ${BASE.trickSlots}). In a round, tap the trick card by your tools, pick a trick and see what the front face would play after it, then Do it: all its moves happen for just one twist. Beside the score, After shows the face the trick leaves (not from Continental up). Tricks are done the way cubers do them, so each says how it’s held: Face down puts your face on the bottom with its top edge nearest you, where the triggers work one corner of it; Face up puts it on top with its bottom edge nearest you, where the last-layer tricks move its pieces round. Then R is the right face, L the left, U the top, D the bottom, F the front, B the back; a ’ turns it the other way and a 2 turns it twice.</p>
     <h3 class="big">Pretty patterns</h3><p>When you play, the whole cube counts too. Make one of these and the play is multiplied (if you make more than one, the best one counts):</p>
     <ul>${PRETTY.map(p => `<li><b>${esc(p.name)}</b> (×${p.x}): ${esc(p.text)}</li>`).join('')}</ul>
     <h3 class="big">Pop!</h3><p>Now and then a twist pops a cubie out, like a real cube. Turn it in your fingers if you like (the only way to turn a corner or flip an edge on its own), then put it back, and you get a twist back. It happens once a round at most.</p>

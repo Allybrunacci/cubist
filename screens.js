@@ -929,6 +929,18 @@ function closeTricks() {
   barBack();
 }
 const evWords = ev => (!ev || !ev.passes.length ? 'nothing' : `${ev.passes.length > 1 ? 'Multi-Solve' : PAT[ev.passes[ev.passes.length - 1].pid].name} +${fmt(ev.total)}`);
+// The front face as a trick leaves it, in the same stickers as the menus and the book, marks and all (so it's never
+// colour alone), and as the Colour Snob shows them. A cubie that pops out leaves a dashed gap, as on the cube.
+function afterFace(face) {
+  const N = runN(RUN), px = N <= 2 ? 26 : N >= 4 ? 14 : 18;
+  const snob = activeCritic(RUN) === 'coloursnob' ? RUN.round.snob : null;
+  const looks = s => (snob && s.c === snob[1] ? Object.assign({}, s, { c: snob[0] }) : s);
+  const name = s => (!s ? 'empty' : stickerName(s, snob && (s.c === snob[0] || s.c === snob[1]) ? `${COLOURS[snob[0]].name.toLowerCase()} or ${COLOURS[snob[1]].name.toLowerCase()}` : null).toLowerCase());
+  const rows = [];
+  for (let i = 0; i < N; i++) rows.push(face.slice(i * N, i * N + N).map(name).join(', '));
+  const cells = face.map(s => (s ? stickerSVG(looks(s), px) : '<span class="tb-gap"></span>')).join('');
+  return `<figure class="tb-after" role="img" aria-label="${esc(`After the trick, the front face, row by row: ${rows.join('; ')}.`)}"><figcaption>After</figcaption><div class="tb-face" style="--n:${N};--px:${px}px">${cells}</div></figure>`;
+}
 function trickBar() {
   const pb = $('#g-pick');
   if (!pb || !UI.trick || !RUN.round) return;
@@ -937,14 +949,20 @@ function trickBar() {
     const d = TRICK[t.id];
     return `<button type="button" class="tb-item${t.uid === sel ? ' on' : ''}" data-act="tricksel" data-uid="${t.uid}" aria-pressed="${t.uid === sel}">${sprImg(d.spr, 'trick', 24)}<b>${esc(d.name)}</b><small>${esc(d.moves)}</small></button>`;
   }).join('');
-  let prev = 'Pick a trick: it does all its moves for one twist.', can = false;
+  let prev = 'Pick a trick: it does all its moves for one twist.', can = false, after = '', off = '';
   if (sel != null) {
     const why = trickBlocked(RUN, sel);
     if (why) prev = why;
-    else { can = true; prev = `After it: ${evWords(trickPreview(RUN, sel))} · now ${evWords(previewFace(RUN))}${trickFree(RUN) ? ' · free' : ''}`; }
+    else {
+      can = true;
+      const ev = trickPreview(RUN, sel);
+      prev = `After it: ${evWords(ev)} · now ${evWords(previewFace(RUN))}${trickFree(RUN) ? ' · free' : ''}`;
+      if (ev && ev.face) after = afterFace(ev.face);
+      else if (ev) off = `<span class="tb-off">Face preview off at ${esc(TIERS[RUN.tier || 0].name)}</span>`;
+    }
   }
   pb.innerHTML = `<div class="trick-bar panel"><div class="tb-list${RUN.tricks.length > 1 ? ' many' : ''}" style="--k:${RUN.tricks.length}" role="group" aria-label="Your finger tricks">${list}</div>
-    <div class="tb-row"><p class="tb-prev" aria-live="polite">${esc(prev)}</p><button type="button" class="btn b-grey sm" data-act="trickcancel">Close</button><button type="button" class="btn b-green sm" data-act="trickdo" ${can ? '' : 'disabled'}>Do it</button></div></div>`;
+    <div class="tb-row">${after}<p class="tb-prev" aria-live="polite">${esc(prev)}${off}</p><button type="button" class="btn b-grey sm" data-act="trickcancel">Close</button><button type="button" class="btn b-green sm" data-act="trickdo" ${can ? '' : 'disabled'}>Do it</button></div></div>`;
   fitSoon(true);
 }
 // Do the trick: the rules move the stickers at once, then the screen plays the moves one by one.
@@ -1520,7 +1538,7 @@ function howtoSheet() {
     <ul>${SPECIAL_KINDS.map(k => `<li><b>${esc(KINDS[k].name)}</b>: ${esc(KINDS[k].text)}</li>`).join('')}</ul>
     <p>A sticker can also have a finish, on top of its kind. Find them in sticker packs, or put them on with tools:</p>
     <ul>${FINISH_IDS.map(f => `<li><b>${esc(FINISHES[f].name)}</b>: ${esc(FINISHES[f].text)}</li>`).join('')}</ul>
-    <h3 class="big">Finger tricks</h3><p>A finger trick is a few moves you know by heart, like R U R’ U’. Buy them in the shop or find them in Trick Packs, and keep them all run (you have room for ${BASE.trickSlots}). In a round, tap the trick card by your tools, pick a trick and see what the front face would play after it, then Do it: all its moves happen for just one twist. Moves are as you see the cube: R is the right face, L the left, U the top, D the bottom, F the front, B the back; a ’ turns it the other way and a 2 turns it twice.</p>
+    <h3 class="big">Finger tricks</h3><p>A finger trick is a few moves you know by heart, like R U R’ U’. Buy them in the shop or find them in Trick Packs, and keep them all run (you have room for ${BASE.trickSlots}). In a round, tap the trick card by your tools, pick a trick and see what the front face would play after it, then Do it: all its moves happen for just one twist. Beside the score, After shows the face the trick leaves (not from Continental up). Moves are as you see the cube: R is the right face, L the left, U the top, D the bottom, F the front, B the back; a ’ turns it the other way and a 2 turns it twice.</p>
     <h3 class="big">Pretty patterns</h3><p>When you play, the whole cube counts too. Make one of these and the play is multiplied (if you make more than one, the best one counts):</p>
     <ul>${PRETTY.map(p => `<li><b>${esc(p.name)}</b> (×${p.x}): ${esc(p.text)}</li>`).join('')}</ul>
     <h3 class="big">Pop!</h3><p>Now and then a twist pops a cubie out, like a real cube. Turn it in your fingers if you like (the only way to turn a corner or flip an edge on its own), then put it back, and you get a twist back. It happens once a round at most.</p>

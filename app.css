@@ -334,6 +334,12 @@ button.count { color: var(--ink); min-height: 44px; }
 .tb-row { display: flex; align-items: center; gap: 8px; }
 .tb-prev { flex: 1; min-width: 0; font-size: 13px; line-height: 1.25; }
 .trick-bar .btn.sm { min-height: 44px; }
+.tb-after { flex: none; display: grid; justify-items: center; gap: 3px; margin: 0; }
+.tb-after figcaption { font-size: 14px; line-height: 1; font-weight: 700; color: #9BE8EE; }
+.tb-face { display: grid; grid-template-columns: repeat(var(--n, 3), var(--px, 18px)); gap: 1px; }
+.tb-face > svg, .tb-gap { display: block; width: var(--px, 18px); height: var(--px, 18px); }
+.tb-gap { border: 2px dashed rgba(255, 255, 255, .55); border-radius: 4px; }
+.tb-off { display: block; margin-top: 3px; font-size: 14px; line-height: 1.2; color: #9BE8EE; }
 .tally.pretty .pv small { color: var(--gold); }
 .tally.pretty .mul { box-shadow: inset 0 3px 0 rgba(255,255,255,.22), 0 3px 0 rgba(0,0,0,.45), 0 0 0 3px var(--gold); }
 

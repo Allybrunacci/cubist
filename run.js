@@ -443,14 +443,19 @@ function doTrick(r, uid) {
   const popped = maybePop(r);
   return { ok: true, id: inst.id, moves, free, before, popped, wind };
 }
+// Does a trick's preview show the face it leaves? Not from the tier that hides it up (tiers stack): then only the score.
+const facePreviewOn = r => !TIERS.some((t, i) => t.noFace && i <= (r.tier || 0));
 // What the front face would play after a trick, without doing it: everything the trick changes is put back after.
+// Its face is the front face as the trick leaves it (null when the tier hides it). The real trick then draws from the
+// same random numbers to see if a cubie pops out, so the preview does too: the face is what the trick will really do.
 function trickPreview(r, uid) {
   const inst = r.tricks.find(t => t.uid === uid);
   if (!inst || !r.round || r.phase !== 'round' || r.round.pop) return null;
   const rd = r.round;
-  const keep = { cube: rd.cube, used: rd.twistsUsed, twists: rd.twists, wind: rd.wind, tsl: rd.twistedSinceLast, done: rd.tricksDone, coins: r.coins };
+  const keep = { cube: rd.cube, used: rd.twistsUsed, twists: rd.twists, wind: rd.wind, tsl: rd.twistedSinceLast, done: rd.tricksDone, coins: r.coins,
+    rng: r.rng.slice(), pop: rd.pop, popped: rd.popped, undo: rd.undo, pops: r.stats.pops, earned: r.stats.earned };
   const free = trickFree(r);
-  rd.cube = applyTrick(rd.cube, rd.orient, trickMoves(r, inst.id));
+  rd.cube = applyTrick(rd.cube, rd.orient, trickMoves(r, inst.id)).slice();
   if (!free) rd.twistsUsed++;
   if (!free && activeCritic(r) === 'collector') r.coins -= 1;
   rd.twistedSinceLast = true;
@@ -458,7 +463,17 @@ function trickPreview(r, uid) {
   // The real trick would set off Second Wind too, and that changes what twists-left charms score.
   if (!free) secondWind(r);
   let ev = null;
-  try { ev = previewFace(r); } finally { rd.cube = keep.cube; rd.twistsUsed = keep.used; rd.twists = keep.twists; rd.wind = keep.wind; rd.twistedSinceLast = keep.tsl; rd.tricksDone = keep.done; r.coins = keep.coins; }
+  try {
+    ev = previewFace(r);
+    if (ev) {
+      let face = null;
+      if (facePreviewOn(r)) { maybePop(r); face = JSON.parse(JSON.stringify(faceStickers(r))); }
+      ev.face = face;
+    }
+  } finally {
+    rd.cube = keep.cube; rd.twistsUsed = keep.used; rd.twists = keep.twists; rd.wind = keep.wind; rd.twistedSinceLast = keep.tsl; rd.tricksDone = keep.done; r.coins = keep.coins;
+    r.rng.splice(0, r.rng.length, ...keep.rng); rd.pop = keep.pop; rd.popped = keep.popped; rd.undo = keep.undo; r.stats.pops = keep.pops; r.stats.earned = keep.earned;
+  }
   return ev;
 }
 
@@ -544,7 +559,7 @@ function runApi(r) {
     goldScored: (res, p) => {
       const rd = r.round;
       const slots = viewFace(rd.orient, 'F', runN(r));
-      const shatter = rd._shatter;
+      const shatter = rd._shatter instanceof Set ? rd._shatter : null;
       let n = 0;
       for (const cell of res.cells) {
         if (shatter && shatter.has(cell)) continue;

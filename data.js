@@ -441,7 +441,7 @@ const TIERS = [
   { id: 'club', name: 'Club', text: 'The usual rules.' },
   { id: 'state', name: 'State', text: 'Targets are 25% higher.' },
   { id: 'national', name: 'National', text: 'As State, and 1 twist fewer after every play.' },
-  { id: 'continental', name: 'Continental', text: 'As National, and everything in the shop costs $1 more, and interest stops $2 sooner.' },
+  { id: 'continental', name: 'Continental', text: 'As National, and everything in the shop costs $1 more, and interest stops $2 sooner. Finger tricks don’t preview the face.', noFace: true },
   { id: 'worlds', name: 'Worlds', text: 'As Continental, but targets are 60% higher, and bosses ask for 25% more again.' },
 ];
 function tierX(tier, stage) {

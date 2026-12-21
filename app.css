@@ -288,6 +288,8 @@ button.count { color: var(--ink); min-height: 44px; }
 .tally.zero .pv small { color: #FF8A8A; }
 .goal .counts { margin-top: 8px; }
 .count.p b { color: var(--blue-ink); } .count.t b { color: var(--red-ink); }
+/* the twists the next play brings, small beside the twists you have */
+.count .refill { font: 14px/1 var(--f-big); color: var(--muted); margin-left: 3px; position: relative; top: -7px; }
 .count.low { border-color: #FF6B6B; animation: lowblink 1s steps(1) infinite; }
 @keyframes lowblink { 50% { border-color: var(--edge); } }
 .boss-strip { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px; background: #3A1518; border: 3px solid var(--edge); box-shadow: 0 3px 0 var(--drop); }
@@ -515,7 +517,7 @@ html.calm .pack-view .card .cback { display: none !important; }
 #fx-layer { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; }
 .pxl { position: absolute; display: block; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
 .float { position: absolute; font: 24px/1 var(--f-big); text-transform: uppercase; padding: 4px 8px 1px; border-radius: 6px; color: #fff; border: 2px solid var(--edge); white-space: nowrap; box-shadow: 0 3px 0 rgba(0,0,0,.4); }
-.float.p { background: var(--pts); } .float.m, .float.x { background: var(--mul); } .float.cash { background: var(--gold); color: #2E1F00; }
+.float.p { background: var(--pts); } .float.m, .float.x { background: var(--mul); } .float.cash { background: var(--gold); color: #2E1F00; } .float.t { background: #9E1B32; }
 .fly { position: absolute; display: grid; }
 .fly .card { width: 100% !important; height: 100% !important; animation: none !important; transform: none !important; }
 .fly .card .spr { width: 70%; height: auto; }

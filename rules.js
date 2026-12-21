@@ -195,6 +195,8 @@ function scorePass(env, cand) {
     tricksDone: env.tricksDone || 0, finishesOwned: env.finishesOwned || 0, centreMatches: env.centreMatches || 0, frontFinishes: env.frontFinishes || 0,
     cellsOf: env.cellsOf || G3, collectionBase: env.collectionBase || 72,
     patternsThisRound: new Set(env.played.concat([cand.pid])).size,
+    level: lvl, twistsThisPlay: env.twistsThisPlay || 0, playsMade: env.playsMade || 0, frontColours: env.frontColours || 0, favourite: env.favourite || null,
+    patternsRun: new Set((env.runPids || []).concat([cand.pid])).size, timesThisRound: env.played.filter(p => p === cand.pid).length,
     kind: env.kind, finish: finishOf(env), special: s => !!s && env.kind(s) !== 'plain', isColour: (s, ci) => isColour(env, s, ci),
   };
   const log = (k, v) => x.steps.push({ k, v, src: x.src, cell: x.cur, points: x.points, mult: x.mult });

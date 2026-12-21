@@ -47,9 +47,10 @@ function randomSeed() {
 }
 
 /* ---------- the run's rules right now ---------- */
-const CUBE_MODS = { classic: {}, gilded: {}, triad: { plays: -2, twists: 5 }, abstract: { plays: -1 }, pocket: { twists: -3 }, big: {} };
+// Each cube's twists: plays, twists to start a round, and twists after every play, as changes to BASE.
+const CUBE_MODS = { classic: {}, gilded: {}, triad: { plays: -2, twists: 3, refill: 3 }, abstract: { plays: -1 }, pocket: { twists: -3, refill: -1 }, big: {} };
 function mods(r) {
-  const m = { plays: 0, twists: 0, charmSlots: 0, toolSlots: 0, trickSlots: 0, shopSlots: 0, interestCap: 0, discount: 0, rerollOff: 0, stickerChoices: 0, studyFocus: 0 };
+  const m = { plays: 0, twists: 0, refill: 0, charmSlots: 0, toolSlots: 0, trickSlots: 0, shopSlots: 0, interestCap: 0, discount: 0, rerollOff: 0, stickerChoices: 0, studyFocus: 0 };
   const add = o => { if (o) for (const k in o) m[k] += o[k]; };
   add(CUBE_MODS[r.cubeType]);
   for (const u of r.upgrades) add(UPGRADE[u] && UPGRADE[u].mods);
@@ -65,8 +66,14 @@ const runN = r => (r.round && r.round.N) || cubeN(r.cubeType);
 // The boss whose rules are in force: only in the third round, and not with Thick Skin.
 const activeCritic = r => (r.round && r.round.critic && !flagsOf(r).has('thickskin') ? r.round.critic : null);
 const twistsLeft = r => (r.round ? Math.max(0, r.round.twists - r.round.twistsUsed) : 0);
+// Twists spent since the last play (or since the round began).
+const twistsThisPlay = r => (r.round ? Math.max(0, r.round.twistsUsed - (r.round.usedBefore || 0)) : 0);
+// How many twists the next play brings, if there is a next play.
+const nextRefill = r => (r.round && r.round.playsLeft > 1 ? r.round.refill || 0 : 0);
 const stickerAt = (r, id) => (id == null ? null : r.coll[id] || null);
 const collectionSize = r => Object.keys(r.coll).length;
+// The colours in your collection (the Triad cube has only three).
+const collColours = r => [...new Set(Object.values(r.coll).map(s => s.c))].sort((a, b) => a - b);
 // Your most-played pattern: the main pattern of each play (with Multi-Solve, the extra patterns that ride along don't count).
 function mostPlayed(r) {
   const counts = r.top || r.played;
@@ -112,7 +119,7 @@ function newRun(opts = {}) {
     v: 1, seed, rng: seedState(seed), cubeType: CUBE[opts.cube] ? opts.cube : 'classic', ex: 1, stage: 0, phase: 'intro', coins: BASE.coins,
     charms: [], tools: [], tricks: [], levels: {}, played: {}, top: {}, coll: {}, nextId: 1, nextUid: 1, upgrades: [], usedCritics: [], critic: null,
     upgradeOffer: null, round: null, shop: null, pack: null, cash: null, endless: false, seen: [], perks: [], byes: [null, null], event: null,
-    stageMods: { twists: 0, bossX: 1 }, tier: clamp01(opts.tier, TIERS.length - 1), daily: opts.daily || null, blitz: !!opts.blitz,
+    stageMods: { twists: 0, refill: 0, bossX: 1 }, tier: clamp01(opts.tier, TIERS.length - 1), daily: opts.daily || null, blitz: !!opts.blitz, rollover: 0,
     stats: { plays: 0, twists: 0, bestPlay: 0, bestPid: '', roundsWon: 0, critics: [], earned: 0, started: Date.now(), byes: 0, tricks: 0, pops: 0, pretty: 0, points: 0 },
   };
   if (r.cubeType === 'triad') { for (const c of [0, 1, 2]) for (let i = 0; i < 24; i++) addSticker(r, c); }
@@ -127,10 +134,12 @@ function migrateRun(r) {
   if (!Array.isArray(r.perks)) r.perks = [];
   if (!Array.isArray(r.byes)) r.byes = [null, null];
   if (r.event === undefined) r.event = null;
-  if (!r.stageMods || typeof r.stageMods !== 'object') r.stageMods = { twists: 0, bossX: 1 };
+  if (!r.stageMods || typeof r.stageMods !== 'object') r.stageMods = { twists: 0, refill: 0, bossX: 1 };
+  if (typeof r.stageMods.refill !== 'number') r.stageMods.refill = 0;
   r.tier = clamp01(r.tier, TIERS.length - 1);
   if (r.daily === undefined) r.daily = null;
   if (r.blitz === undefined) r.blitz = false;
+  if (typeof r.rollover !== 'number') r.rollover = 0;
   for (const k of ['byes', 'tricks', 'pops', 'pretty', 'points']) if (typeof r.stats[k] !== 'number') r.stats[k] = 0;
   const rd = r.round;
   if (rd) {
@@ -138,6 +147,11 @@ function migrateRun(r) {
     if (typeof rd.tricksBanked !== 'number') rd.tricksBanked = 0;
     if (rd.pop === undefined) rd.pop = null;
     if (!rd.N) rd.N = sizeOf(rd.cube);
+    // A round from before 2.4 had all its twists at the start: it carries on that way (Spring Clean gave 2 back a play).
+    if (typeof rd.refill !== 'number') rd.refill = r.charms.some(c => c.id === 'springclean') ? 2 : 0;
+    if (typeof rd.usedBefore !== 'number') rd.usedBefore = rd.twistsUsed || 0;
+    if (typeof rd.wind !== 'boolean') rd.wind = false;
+    if (!Array.isArray(rd.notes)) rd.notes = [];
   }
   return r;
 }
@@ -154,7 +168,7 @@ function startExhibition(r) {
   }
   const offers = UPGRADES.filter(u => !r.upgrades.includes(u.id) && (!u.need || r.upgrades.includes(u.need)));
   r.upgradeOffer = offers.length ? pickOne(r, offers).id : null;
-  r.stageMods = { twists: 0, bossX: 1 };
+  r.stageMods = { twists: 0, refill: 0, bossX: 1 };
   r.byes = rollByes(r);
   r.event = rollEvent(r);
 }
@@ -167,27 +181,39 @@ function roundInfo(r, stage = r.stage) {
   if (stage === 2 && r.stageMods && r.stageMods.bossX !== 1) target = Math.round(target * r.stageMods.bossX);
   return { stage, name: STAGES[stage].name, target, critic, reward: STAGES[stage].reward, disabled: !!critic && skin, bye: stage < 2 && r.byes ? r.byes[stage] : null };
 }
+// What a round gives you before boss rules: plays, twists to start, and twists after every play.
+function roundTwists(r) {
+  const m = mods(r);
+  const sm = r.stageMods || {};
+  const plays = Math.max(1, BASE.plays + m.plays);
+  const twists = Math.max(0, BASE.twists + m.twists + (sm.twists || 0));
+  const refill = Math.max(0, BASE.refill + m.refill + (sm.refill || 0) - (r.tier >= 2 ? 1 : 0));
+  return { plays, twists, refill };
+}
 function startRound(r) {
   if (r.phase !== 'intro') return false;
-  const m = mods(r);
   const info = roundInfo(r);
   const critic = info.critic && !info.disabled ? info.critic : null;
-  let plays = Math.max(1, BASE.plays + m.plays);
-  let twists = Math.max(0, BASE.twists + m.twists);
-  twists += (r.stageMods && r.stageMods.twists) || 0;
-  if (r.tier >= 2) twists = Math.max(0, twists - 3);
-  // A warm-up lap or fresh legs, from skipping a round.
-  for (const [p, t] of [['warmup', 5], ['freshlegs', 4]]) { const i = r.perks.indexOf(p); if (i >= 0) { r.perks.splice(i, 1); plays += 1; twists += t; } }
-  if (critic === 'minimalist') plays = 1;
-  if (critic === 'hurrier') twists = Math.floor(twists / 2);
-  if (critic === 'formalist') twists = 0;
+  let { plays, twists, refill } = roundTwists(r);
+  // A warm-up lap or fresh legs, from skipping a round: a play (which brings its own twists) and 2 twists more.
+  for (const p of ['warmup', 'freshlegs']) { const i = r.perks.indexOf(p); if (i >= 0) { r.perks.splice(i, 1); plays += 1; twists += 2; } }
+  // Rollover: the twists left from the last round you won.
+  const carried = r.rollover || 0;
+  r.rollover = 0;
+  twists += carried;
+  // The Judge: one play, with every twist the round would have brought.
+  if (critic === 'minimalist') { twists += refill * (plays - 1); plays = 1; refill = 0; }
+  if (critic === 'hurrier') { twists = Math.floor(twists / 2); refill = Math.floor(refill / 2); }
+  if (critic === 'formalist') { twists = 0; refill = 0; }
+  const shown = critic === 'formalist' ? 0 : critic === 'hurrier' ? Math.floor(carried / 2) : carried;
   const N = cubeN(r.cubeType), size = geom(N).size;
   const deal = dealCube(r, N);
   r.round = {
-    stage: r.stage, critic: info.critic, target: info.target, score: 0, plays, playsLeft: plays, playsMade: 0, twists, twistsUsed: 0,
+    stage: r.stage, critic: info.critic, target: info.target, score: 0, plays, playsLeft: plays, playsMade: 0, twists, twistsUsed: 0, refill, usedBefore: 0, wind: false,
     N, cube: deal.cube, orient: M_ID.slice(), bag: deal.bag, used: [], undo: [], played: [], firstPid: null, twistedSinceLast: false,
     snob: critic === 'coloursnob' ? shuffle(r, [0, 1, 2, 3, 4, 5]).slice(0, 2) : null,
     tricksDone: 0, tricksBanked: 0, pop: null, popped: false, time: r.blitz ? blitzTime(r.stage) : null, scramble: deal.scramble, centres0: deal.centres0,
+    notes: shown ? [`Rollover: +${plural2(shown, 'twist')}.`] : [],
   };
   r.event = null;
   r.phase = 'round';
@@ -269,6 +295,7 @@ function scrambleText(moves, N = 3) {
 }
 
 /* ---------- twisting ---------- */
+const noTwistsWhy = r => (nextRefill(r) ? `No twists left. Play, and you get ${plural2(nextRefill(r), 'twist')} more. Or undo one.` : 'No twists left this round. Undo one, or play.');
 function isFreeTwist(r, layer) {
   const f = flagsOf(r);
   return f.has('perpetual') || (f.has('wristbrace') && layer !== 'all' && !isOuter(layer, runN(r)));
@@ -280,7 +307,7 @@ function twistBlocked(r, axis, layer) {
   if (layer === 'all') return '';
   if (r.round.pop) return 'Put the popped cubie back first.';
   if (crit === 'stickler' && !isOuter(layer, runN(r))) return `${CRITIC.stickler.name}: the middle layers won’t turn.`;
-  if (!isFreeTwist(r, layer) && twistsLeft(r) <= 0) return 'No twists left this round. Undo one, or play.';
+  if (!isFreeTwist(r, layer) && twistsLeft(r) <= 0) return noTwistsWhy(r);
   if (crit === 'collector' && !isFreeTwist(r, layer) && r.coins < 1) return `${CRITIC.collector.name} charges $1 a twist, and you’re out of money.`;
   return '';
 }
@@ -299,8 +326,17 @@ function twist(r, axis, layer, dir) {
   r.coins -= paid;
   rd.twistedSinceLast = true;
   r.stats.twists++;
+  const wind = !free && secondWind(r);
   const popped = maybePop(r);
-  return { ok: true, axis, layer, dir, free, popped };
+  return { ok: true, axis, layer, dir, free, popped, wind };
+}
+// Second Wind: the first time you run out of twists in a round, 4 more.
+function secondWind(r) {
+  const rd = r.round;
+  if (!rd || rd.wind || twistsLeft(r) > 0 || !flagsOf(r).has('secondwind')) return false;
+  rd.wind = true;
+  rd.twists += 4;
+  return true;
 }
 function turnCube(r, axis, dir) {
   if (!r.round) return false;
@@ -369,7 +405,7 @@ function trickBlocked(r, uid) {
   if (!r.tricks.some(t => t.uid === uid)) return 'That trick is gone.';
   if (r.round.pop) return 'Put the popped cubie back first.';
   const free = trickFree(r);
-  if (!free && twistsLeft(r) <= 0) return 'No twists left this round. Undo one, or play.';
+  if (!free && twistsLeft(r) <= 0) return noTwistsWhy(r);
   if (activeCritic(r) === 'collector' && !free && r.coins < 1) return `${CRITIC.collector.name} charges $1 a twist, and you’re out of money.`;
   return '';
 }
@@ -403,23 +439,26 @@ function doTrick(r, uid) {
   rd.twistedSinceLast = true;
   rd.tricksDone++;
   r.stats.twists++;
+  const wind = !free && secondWind(r);
   const popped = maybePop(r);
-  return { ok: true, id: inst.id, moves, free, before, popped };
+  return { ok: true, id: inst.id, moves, free, before, popped, wind };
 }
 // What the front face would play after a trick, without doing it: everything the trick changes is put back after.
 function trickPreview(r, uid) {
   const inst = r.tricks.find(t => t.uid === uid);
   if (!inst || !r.round || r.phase !== 'round' || r.round.pop) return null;
   const rd = r.round;
-  const keep = { cube: rd.cube, used: rd.twistsUsed, tsl: rd.twistedSinceLast, done: rd.tricksDone, coins: r.coins };
+  const keep = { cube: rd.cube, used: rd.twistsUsed, twists: rd.twists, wind: rd.wind, tsl: rd.twistedSinceLast, done: rd.tricksDone, coins: r.coins };
   const free = trickFree(r);
   rd.cube = applyTrick(rd.cube, rd.orient, trickMoves(r, inst.id));
   if (!free) rd.twistsUsed++;
   if (!free && activeCritic(r) === 'collector') r.coins -= 1;
   rd.twistedSinceLast = true;
   rd.tricksDone++;
+  // The real trick would set off Second Wind too, and that changes what twists-left charms score.
+  if (!free) secondWind(r);
   let ev = null;
-  try { ev = previewFace(r); } finally { rd.cube = keep.cube; rd.twistsUsed = keep.used; rd.twistedSinceLast = keep.tsl; rd.tricksDone = keep.done; r.coins = keep.coins; }
+  try { ev = previewFace(r); } finally { rd.cube = keep.cube; rd.twistsUsed = keep.used; rd.twists = keep.twists; rd.wind = keep.wind; rd.twistedSinceLast = keep.tsl; rd.tricksDone = keep.done; r.coins = keep.coins; }
   return ev;
 }
 
@@ -443,14 +482,16 @@ function makeEnv(r, preview) {
   const env = {
     flags, critic, kind, finish, preview, rnd: () => rnd(r), levels: r.levels, charms: resolveCharms(r.charms),
     face: frontSlots.map(i => stickerAt(r, rd.cube[i])),
-    firstPlay: rd.playsMade === 0, lastPlay: rd.playsLeft === 1, twistsLeft: twistsLeft(r), twistsUsed: rd.twistsUsed,
-    twistedSinceLast: rd.twistedSinceLast, criticRound: r.stage === 2, coins: r.coins, bagLeft: rd.bag.length,
-    stonesOwned: coll.filter(s => s.k === 'stone').length, collectionSize: coll.length,
+    firstPlay: rd.playsMade === 0, lastPlay: rd.playsLeft === 1, twistsLeft: twistsLeft(r), twistsUsed: rd.twistsUsed, twistsThisPlay: twistsThisPlay(r),
+    twistedSinceLast: rd.twistedSinceLast, criticRound: r.stage === 2, coins: r.coins, bagLeft: rd.bag.length, playsMade: rd.playsMade,
+    stonesOwned: coll.filter(s => s.k === 'stone').length, collectionSize: coll.length, favourite: mostPlayed(r), runPids: Object.keys(r.played || {}),
     all, others, played: rd.played, firstPid: rd.firstPid, fullAll: 0, fullOther: 0, backPids: [],
     tricksDone: rd.tricksDone || 0, finishesOwned: coll.filter(s => s.f && FINISHES[s.f]).length,
     cellsOf: G, collectionBase: startCount(r.cubeType),
   };
   env.frontFinishes = env.face.filter(s => finish(s)).length;
+  // Different colours on the front face (stone and wild stickers have none of their own).
+  env.frontColours = new Set(env.face.filter(s => s && kind(s) !== 'stone' && kind(s) !== 'wild').map(s => s.c)).size;
   const key = matcher(env);
   const faces = FACES.map(f => faceStickers(r, f));
   FACES.forEach((f, i) => {
@@ -487,6 +528,32 @@ function runApi(r) {
       const slots = viewFace(r.round.orient, 'F', runN(r)).filter(i => r.round.cube[i] != null && !r.coll[r.round.cube[i]].f);
       if (slots.length) r.coll[r.round.cube[pickOne(r, slots)]].f = pickOne(r, FINISH_IDS);
     },
+    // Something to tell you when the round starts.
+    note: text => { if (r.round) { if (!Array.isArray(r.round.notes)) r.round.notes = []; r.round.notes.push(text); } },
+    spotColour: () => pickOne(r, collColours(r)),
+    // A random special sticker, in a colour you have, into your collection and somewhere in the bag.
+    stickerToBag: () => {
+      const s = addSticker(r, pickOne(r, collColours(r)), pickWeighted(r, STICKER_KIND_WEIGHTS));
+      if (r.round) {
+        r.round.bag.splice(rint(r, r.round.bag.length + 1), 0, s.id);
+        runApi(r).note(`${CHARM.stickerbomb.name}: a ${KINDS[s.k].name.toLowerCase()} ${COLOURS[s.c].name.toLowerCase()} sticker is in your bag.`);
+      }
+      return s;
+    },
+    // Each sticker that scored (still on the front face) turns gold with chance p. Glass about to shatter is skipped.
+    goldScored: (res, p) => {
+      const rd = r.round;
+      const slots = viewFace(rd.orient, 'F', runN(r));
+      const shatter = rd._shatter;
+      let n = 0;
+      for (const cell of res.cells) {
+        if (shatter && shatter.has(cell)) continue;
+        const s = r.coll[rd.cube[slots[cell]]];
+        if (s && s.k !== 'gold' && rnd(r) < p) { s.k = 'gold'; n++; }
+      }
+      if (n) res.msgs.push(`${CHARM.alchemist.name}: ${n === 1 ? 'a sticker' : `${n} stickers`} turned gold.`);
+      return n;
+    },
   };
 }
 function levelUp(r, pid, why) {
@@ -508,6 +575,8 @@ function play(r) {
   };
   rd._msgs = res.msgs;
   for (const p of ev.passes) { res.money += p.money; res.luckyHits += p.luckyHits; res.stones += p.stones; }
+  // Twists spent on this play (Metronome counts them).
+  res.spent = env.twistsThisPlay;
   // The finger tricks done since the last play now count for good (they can't be undone any more).
   res.newTricks = rd.tricksDone - rd.tricksBanked;
   rd.tricksBanked = rd.tricksDone;
@@ -531,13 +600,14 @@ function play(r) {
   if (critic === 'detractor') for (const q of pids) if ((r.levels[q] || 1) > 1) { r.levels[q]--; res.msgs.push(`${CRITIC.detractor.name}: ${PAT[q].name} dropped to level ${r.levels[q]}.`); }
   r.stats.plays++;
   if (ev.total > r.stats.bestPlay) { r.stats.bestPlay = ev.total; r.stats.bestPid = pid; }
-  // Glass can shatter after it scores.
+  // Glass can shatter after it scores (with Glass Cannon it always does).
   const shatter = new Set();
-  if (!env.flags.has('safetyglass')) for (const cell of ev.cells) { const s = env.face[cell]; if (s && env.kind(s) === 'glass' && rnd(r) < 0.25) shatter.add(cell); }
+  if (!env.flags.has('safetyglass')) for (const cell of ev.cells) { const s = env.face[cell]; if (s && env.kind(s) === 'glass' && (env.flags.has('glasscannon') || rnd(r) < 0.25)) shatter.add(cell); }
   res.shattered = shatter.size;
   const centre = env.cellsOf.centres.find(c => ev.cells.includes(c));
   res.centreHit = centre != null;
   rd._centre = centre != null ? rd.cube[frontSlots[centre]] : null;
+  rd._shatter = shatter;
   const api = runApi(r);
   for (const c of r.charms.slice()) { const d = CHARM[c.id]; if (d && d.after) d.after(r, c, res, api); }
   dropGone(r, res);
@@ -557,11 +627,14 @@ function play(r) {
   }
   rd.undo = [];
   rd.twistedSinceLast = false;
-  delete rd._centre; delete rd._msgs;
+  rd.usedBefore = rd.twistsUsed;
+  delete rd._centre; delete rd._msgs; delete rd._shatter;
   if (critic === 'visionary') { scramble(r, 20); res.scrambled = true; }
   for (const id of res.pretty) seen(r, 'p:' + id);
   if (rd.score >= rd.target) { roundWon(r); res.won = true; }
   else if (rd.playsLeft <= 0) { r.phase = 'over'; res.lost = true; }
+  // The round goes on: the next play brings its twists.
+  else if (rd.refill > 0) { rd.twists += rd.refill; res.refill = rd.refill; }
   return res;
 }
 function dropGone(r, res) {
@@ -579,13 +652,15 @@ function roundWon(r) {
   const rd = r.round;
   const lines = [];
   const m = mods(r);
-  const interest = Math.min(Math.floor(Math.max(0, r.coins) / 5), Math.max(0, BASE.interestCap + m.interestCap - (r.tier >= 3 ? 2 : 0)));
+  const flags = flagsOf(r);
+  let interest = Math.min(Math.floor(Math.max(0, r.coins) / 5), Math.max(0, BASE.interestCap + m.interestCap - (r.tier >= 3 ? 2 : 0)));
+  if (flags.has('compound')) interest *= 2;
   const dbl = r.perks.indexOf('doubler');
   if (dbl >= 0) r.perks.splice(dbl, 1);
   const label = r.stage === 2 ? 'Boss beaten' : `${STAGES[r.stage].name} cleared`;
   lines.push({ label: dbl >= 0 ? `${label}, doubled` : label, v: STAGES[r.stage].reward * (dbl >= 0 ? 2 : 1) });
   if (rd.playsLeft) lines.push({ label: `${rd.playsLeft} spare play${rd.playsLeft === 1 ? '' : 's'}`, v: rd.playsLeft });
-  if (interest) lines.push({ label: 'Interest ($1 for every $5)', v: interest });
+  if (interest) lines.push({ label: `Interest ($1 for every $5)${flags.has('compound') ? ', doubled' : ''}`, v: interest });
   if (r.blitz && rd.time > 0 && Math.floor(rd.time / 10)) lines.push({ label: `Time to spare: ${Math.ceil(rd.time)} s ($1 for every 10 s)`, v: Math.floor(rd.time / 10) });
   const api = runApi(r);
   for (const c of resolveCharms(r.charms)) {
@@ -595,7 +670,9 @@ function roundWon(r) {
   }
   const res = { gone: [] };
   dropGone(r, res);
-  r.cash = { lines, total: lines.reduce((t, l) => t + l.v, 0), gone: res.gone.map(c => c.id) };
+  // Rollover: what's left of this round's twists waits for the next one.
+  r.rollover = flags.has('rollover') ? Math.min(6, twistsLeft(r)) : 0;
+  r.cash = { lines, total: lines.reduce((t, l) => t + l.v, 0), gone: res.gone.map(c => c.id), rollover: r.rollover };
   r.stats.roundsWon++;
   if (r.stage === 2 && !r.stats.critics.includes(r.critic)) r.stats.critics.push(r.critic);
   r.phase = 'cashout';
@@ -868,9 +945,12 @@ function useTool(r, uid, cells = []) {
   else if (inst.id === 'windfall') { const v = Math.min(Math.max(0, r.coins), 20); r.coins += v; msg = `+$${v}.`; }
   else if (inst.id === 'notebook') { const pid = mostPlayed(r) || patternsFor(cubeN(r.cubeType))[1].id; levelUp(r, pid); msg = `${PAT[pid].name} is now level ${r.levels[pid]}.`; }
   else if (inst.id === 'invitation') { const id = randomCharm(r); if (id) giveCharm(r, id); msg = id ? `${CHARM[id].name} joins your charms.` : 'No charm left to get.'; }
-  r.tools = r.tools.filter(x => x.uid !== uid);
+  // Spare Parts: now and then a tool isn't used up.
+  const kept = flagsOf(r).has('spareparts') && rnd(r) < 1 / 3;
+  if (kept) msg += ` ${CHARM.spareparts.name}: you still have it.`;
+  else r.tools = r.tools.filter(x => x.uid !== uid);
   if (rd) rd.undo = [];
-  return { ok: true, msg };
+  return { ok: true, msg, kept };
 }
 
 /* ---------- skipping a round ---------- */
@@ -919,7 +999,7 @@ function applyBye(r, id) {
     case 'doubler': r.perks.push('doubler'); return 'The next round you win pays double.';
     case 'fee': r.coins += 8; r.stats.earned += 8; return '+$8.';
     case 'bond': { const v = Math.min(10, Math.floor(Math.max(0, r.coins) / 5)); r.coins += v; r.stats.earned += v; return `+$${v}.`; }
-    case 'warmup': r.perks.push('warmup'); return 'Your next round has +1 play and +5 twists.';
+    case 'warmup': r.perks.push('warmup'); return 'Your next round has +1 play and +2 twists to start.';
     case 'practice': { const top = topPatterns(r, 2); for (const pid of top) levelUp(r, pid); return `${top.map(p => `${PAT[p].name} is now level ${r.levels[p]}`).join(', ')}.`; }
     case 'haul': { for (let i = 0; i < 3; i++) addSticker(r, rint(r, 6), pickWeighted(r, STICKER_KIND_WEIGHTS)); return '3 special stickers joined your collection.'; }
     case 'rare': r.perks.push('rare'); return 'A free rare charm waits in your next shop.';
@@ -946,7 +1026,7 @@ function acceptEvent(r) {
   r.coins -= e.cost;
   let msg = '';
   if (e.id === 'meetup') { const pid = mostPlayed(r) || patternsFor(cubeN(r.cubeType))[1].id; levelUp(r, pid); levelUp(r, pid); msg = `${PAT[pid].name} is now level ${r.levels[pid]}.`; }
-  else if (e.id === 'lubesale') { r.stageMods.twists += 3; msg = '+3 twists every round this stage.'; }
+  else if (e.id === 'lubesale') { r.stageMods.refill = (r.stageMods.refill || 0) + 1; msg = '+1 twist after every play this stage.'; }
   else if (e.id === 'sponsor') { r.coins += 10; r.stats.earned += 10; r.stageMods.bossX = 1.25; msg = '+$10. This stage’s boss target is 25% higher.'; }
   else if (e.id === 'swapmeet') {
     const idx = r.charms.length - 1, old = r.charms[idx];
@@ -1035,9 +1115,9 @@ function puzzleRun(n) {
   r.stage = 0;
   r.byes = [null, null]; r.event = null;
   r.round = {
-    stage: 0, critic: null, target: 0, score: 0, plays: 1, playsLeft: 1, playsMade: 0, twists: puzzleLimit(pz.par), twistsUsed: 0,
+    stage: 0, critic: null, target: 0, score: 0, plays: 1, playsLeft: 1, playsMade: 0, twists: puzzleLimit(pz.par), twistsUsed: 0, refill: 0, usedBefore: 0, wind: false,
     N: 3, cube: pz.cube, orient: M_ID.slice(), bag: [], used: [], undo: [], played: [], firstPid: null, twistedSinceLast: false, snob: null,
-    tricksDone: 0, tricksBanked: 0, pop: null, popped: true,
+    tricksDone: 0, tricksBanked: 0, pop: null, popped: true, notes: [],
   };
   return r;
 }

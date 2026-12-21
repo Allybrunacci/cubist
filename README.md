@@ -5,9 +5,10 @@ colours, then play the face pointing at you to score its pattern. A run has eigh
 beginner's solve (White Cross to Final Solve), each with Round 1, Round 2 and a Boss.
 
 - Drag a row or column and it follows your finger, then springs into place; drag beside the cube to turn it (free)
+- A round starts with 9 twists and every play brings 3 more; twists you don't use carry over to your next play
 - 12 patterns, from a Pair to a Full face, each with its own points and mult, levelled up with Algorithms
 - Special stickers: gold, glass, wild, stone, lucky and echo
-- 85 charms that change the rules, 18 tools, 15 upgrades and 5 kinds of pack
+- 121 charms that change the rules, 22 tools, 16 upgrades and 6 kinds of pack
 - A shop where you tap a card to lift it, then buy it; sell charms and tools from the same counter
 - 16 bosses with rules of their own, and The Scrambler at the end; then endless rescrambles
 - Four starting cubes to unlock, a collection book, stats and seeded runs
@@ -18,7 +19,8 @@ beginner's solve (White Cross to Final Solve), each with Round 1, Round 2 and a 
 
 Open https://allybrunacci.github.io/cubist/ in Safari, then Share › Add to Home Screen.
 
-Icons from game-icons.net by Lorc, Delapouite, Skoll, Caro Asercion, DarkZaitzev and Sbed (CC BY 3.0), redrawn as
-pixel art by work\make_sprites.py. Fonts: Jersey 10 and DotGothic16 (SIL Open Font License, see fonts/).
+Icons from game-icons.net by Lorc, Delapouite, Skoll, Caro Asercion, DarkZaitzev, Sbed, Priorblue and Carl Olsen
+(CC BY 3.0), redrawn as pixel art by work\make_sprites.py. Fonts: Jersey 10 and DotGothic16 (SIL Open Font License, see
+fonts/).
 
 "Rubik's Cube" is a trademark of Spin Master; Cubist isn't connected with it.

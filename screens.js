@@ -568,6 +568,7 @@ const HOST = {
     if (!res.ok) { if (!UI.popNew) { toast(esc(res.why)); sfx('nope'); } return res; }
     sfx('twist');
     afterChange();
+    if (res.wind) toast(`${esc(CHARM.secondwind.name)}: +4 twists.`);
     if (res.popped) { popped(); return res; }
     if (META.tips.includes('front')) coachLater('play', '#g-play', 'Play it', 'Score the front face. Reach the target before your plays run out.');
     else if (META.tips.includes('swipe')) coachLater('front', '#g-tally', 'The front face is your hand', 'Its best pattern shows here, as points × mult. Bigger patterns score more.');
@@ -670,8 +671,9 @@ function updateHud() {
     pl.classList.toggle('low', rd.playsLeft === 1);
     const free = flagsOf(RUN).has('perpetual');
     const tw = $('#g-twists');
-    tw.innerHTML = `<span>Twists</span><b class="num">${free ? 'Free' : twistsLeft(RUN)}</b>`;
-    tw.classList.toggle('low', !free && twistsLeft(RUN) <= 2);
+    const left = twistsLeft(RUN), more = free ? 0 : nextRefill(RUN);
+    tw.innerHTML = `<span>Twists</span><b class="num">${free ? 'Free' : left}${more ? `<small class="refill" aria-hidden="true">+${more}</small>` : ''}</b>${more ? `<span class="vh">, and ${more} more after this play</span>` : ''}`;
+    tw.classList.toggle('low', !free && (more ? left === 0 : left <= 2));
     $('#g-bag').innerHTML = `<span>Bag</span><b class="num">${rd.bag.length}</b>`;
     $('#g-bag').setAttribute('aria-label', `${rd.bag.length} stickers left in your bag. Show them`);
   }
@@ -786,7 +788,13 @@ async function scoreAndPeel(res, rd, oldFront) {
     await fxBanner('DNF', 'Did not finish', 'bad', 1400, true);
     UI.busy = false;
     if (UI.screen === 'run' && RUN) render();
-  } else { UI.busy = false; swapTray(); afterChange(); flushMedals(); }
+  } else { UI.busy = false; swapTray(); afterChange(); flushMedals(); if (res.refill) refilled(res.refill); }
+}
+// The next play's twists arrive: float them up from the count, and say what happened the first time.
+function refilled(n) {
+  const el = $('#g-twists');
+  if (el) { const b = el.getBoundingClientRect(); fxFloat(b.left + b.width / 2, b.top, `+${n}`, 't'); fxPulse(el); }
+  coachLater('refill', '#g-twists', 'More twists', `Every play brings more twists: here are ${n}. Twists you don’t use carry over to your next play.`);
 }
 async function animateScoring(res) {
   const n = res.passes.reduce((t, p) => t + p.steps.length, 0);
@@ -968,6 +976,7 @@ async function trickNow() {
   if (!$('#game') || !RUN || RUN.round !== rd) return;
   if (UI.view) UI.view.anim = null;
   afterChange();
+  if (res.wind) toast(`${esc(CHARM.secondwind.name)}: +4 twists.`);
   if (res.popped) popped();
 }
 
@@ -1018,7 +1027,8 @@ function popPlaceNow() {
 function scrCash() {
   const c = RUN.cash, rd = RUN.round;
   const crit = rd.critic ? CRITIC[rd.critic] : null;
-  const gone = (c.gone || []).map(id => `<p class="muted center small">${esc(CHARM[id].name)} has worn off and is gone.</p>`).join('');
+  const gone = (c.gone || []).map(id => `<p class="muted center small">${esc(CHARM[id].name)} has worn off and is gone.</p>`).join('')
+    + (c.rollover ? `<p class="muted center small">${esc(CHARM.rollover.name)}: ${plural(c.rollover, 'twist')} carry into your next round.</p>` : '');
   return `${topBar(exLabel(RUN.ex), crit ? 'Boss beaten' : `${STAGES[rd.stage].name} cleared`)}
     <div class="result"><div class="stamp good">${crit ? 'Boss beaten!' : 'Cleared!'}</div><p>You scored <b class="num">${fmt(rd.score)}</b> of ${fmt(rd.target)}${crit ? ` against ${esc(crit.name)}` : ''}.</p></div>
     <div class="panel cash" style="--p:1">${c.lines.map((l, i) => `<div class="cash-line" style="--i:${i}"><span>${esc(l.label)}</span><span class="v num">+$${l.v}</span></div>`).join('')}
@@ -1500,7 +1510,7 @@ function mapSheet() {
 function howtoSheet() {
   openSheet(`${sheetHead('', 'How to play')}<div class="howto">
     <p>Cubist is a roguelike played on a twisting cube. A run has eight stages, named after the steps of a beginner’s solve, from White Cross to Final Solve. Each stage has Round 1, Round 2 and a Boss.</p>
-    <h3 class="big">Twist</h3><p>Drag a row or column to twist it: it follows your finger and snaps into place. You get about 15 twists a round, and undo is free until you play. Drag beside the cube, or tap the arrows, to turn the whole cube. Turning is always free.</p>
+    <h3 class="big">Twist</h3><p>Drag a row or column to twist it: it follows your finger and snaps into place. A round starts with ${BASE.twists} twists, and every play after that brings ${BASE.refill} more (the Pocket and Triad cubes have their own numbers). Twists you don’t use carry over to your next play, and undo is free until you play. Drag beside the cube, or tap the arrows, to turn the whole cube. Turning is always free.</p>
     <h3 class="big">A real cube</h3><p>Every round starts as a real scramble: each colour’s stickers start on their own face, white on top and green in front, and then the cube is scrambled. So you could solve it, and a Solved cube is the best pretty pattern of all. The map shows the round’s scramble. When stickers peel off, new ones from your bag drop in where they were.</p>
     <h3 class="big">The title cube</h3><p>The cube on the title screen is a real one too: twist it and solve it. Your first is only a few twists from solved. Scramble gives it a proper 25-twist scramble, and the clock starts when you first twist; your best time is kept. It stays as you left it, so you can come back to a solve.</p>
     <h3 class="big">Play the front face</h3><p>The face pointing at you is your hand. Its best pattern scores: points × mult. Then those stickers peel off and new ones drop in from your bag. You get 4 plays to reach the round’s target.</p>
@@ -1539,7 +1549,7 @@ function settingsSheet() {
     ${seg('motion', 'Motion', [['auto', 'Auto'], ['reduced', 'Less']])}
     <div class="btn-row"><button type="button" class="btn b-grey" data-act="reset">Reset progress</button></div>
     <div class="about"><p>Cubist ${APP_VERSION}. Everything is saved on this phone only. Works offline.</p>
-    <p>Icons: game-icons.net, by Lorc, Delapouite, Skoll, Caro Asercion, DarkZaitzev and Sbed (CC BY 3.0), redrawn as pixel art. Fonts: Jersey 10 and DotGothic16 (SIL Open Font License).</p></div>`;
+    <p>Icons: game-icons.net, by Lorc, Delapouite, Skoll, Caro Asercion, DarkZaitzev, Sbed, Priorblue and Carl Olsen (CC BY 3.0), redrawn as pixel art. Fonts: Jersey 10 and DotGothic16 (SIL Open Font License).</p></div>`;
   openSheet(html(), {
     label: 'Settings',
     change: (e, sh) => {
@@ -1640,6 +1650,9 @@ const ACT = {
     const crit = activeCritic(RUN);
     if (crit) { sfx('boss'); fxBanner(CRITIC[crit].name, CRITIC[crit].text, 'boss', 1700); }
     else { sfx('tap'); fxBanner(RUN.round.stage === 2 ? 'Boss' : STAGES[RUN.round.stage].name, `Score ${fmt(RUN.round.target)}`, '', 900); }
+    // What your charms did as the round began (Rollover, Spotlight, Sticker Bomb).
+    const notes = RUN.round.notes || [];
+    if (notes.length) { setTimeout(() => toast(esc(notes.join(' ')), 3600), crit ? 1800 : 1000); RUN.round.notes = []; }
   },
   play: () => doPlay(),
   undo: () => { if (!UI.busy && undo(RUN)) { sfx('tap'); afterChange(); } },

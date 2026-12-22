@@ -16,6 +16,8 @@ beginner's solve (White Cross to Final Solve), each with Round 1, Round 2 and a 
 - Optional colour symbols, so colour is never the only clue; pixel text and motion can be turned down
 - Every screen fits the phone it's on, with no scrolling and no pull-to-refresh; on Android it can go full screen
 - Everything is saved on the phone and works offline
+- Give it as a present: a gift link greets them by name (add ?for=Alex&from=Jo to the address) and opens the Festive set,
+  a Holly cube, a Snow mat and Wrapped card backs, which everyone gets from 1 December to 6 January too
 
 Open https://allybrunacci.github.io/cubist/ in Safari, then Share › Add to Home Screen.
 

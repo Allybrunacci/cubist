@@ -506,6 +506,7 @@ const MEDALS = [
   { id: 'firstsolve', name: 'First Solve', grade: 1, spr: 'sprout', text: 'Solve the cube on the title screen.', test: s => s.practiceSolves >= 1 },
   { id: 'realsolve', name: 'Real Solve', grade: 2, spr: 'bullseye', text: 'Solve the title cube from a full scramble.', test: s => s.practiceFull >= 1 },
   { id: 'subminute', name: 'Sub-Minute', grade: 3, spr: 'hourglass', text: 'Solve the title cube from a full scramble in under a minute.', test: s => s.practiceBest != null && s.practiceBest < 60000 },
+  { id: 'festive', name: 'Merry Christmas', grade: 1, spr: 'present', text: 'Play between 1 December and 6 January, or open a gift link.', test: s => !!s.festive },
 ];
 const MEDAL = Object.fromEntries(MEDALS.map(m => [m.id, m]));
 const GRADE = { 1: { name: 'Bronze', rim: '#C9824A' }, 2: { name: 'Silver', rim: '#C4CDD6' }, 3: { name: 'Gold', rim: '#FFC93D' } };
@@ -518,6 +519,7 @@ const STYLES = {
     { id: 'stickerless', name: 'Stickerless', medal: 'rainbow', c: '#1C1C1C' },
     { id: 'carbon', name: 'Carbon', medal: 'pops5', c: '#1E1F21' },
     { id: 'gold', name: 'Gold', medal: 'worlds', c: '#B8862B' },
+    { id: 'holly', name: 'Holly', medal: 'festive', lock: 'Opens in December', c: '#174A2C' },
   ],
   mat: [
     { id: 'navy', name: 'Navy', medal: null, c: '#142230' },
@@ -525,11 +527,13 @@ const STYLES = {
     { id: 'crimson', name: 'Crimson', medal: 'boss8', c: '#2E1418' },
     { id: 'purple', name: 'Purple', medal: 'pretty', c: '#24173D' },
     { id: 'slate', name: 'Slate', medal: 'charms50', c: '#22262C' },
+    { id: 'snow', name: 'Snow', medal: 'festive', lock: 'Opens in December', c: '#14233A' },
   ],
   back: [
     { id: 'speed', name: 'Speed Mat', medal: null },
     { id: 'red', name: 'Red', medal: 'tricks25' },
     { id: 'gold', name: 'Gold', medal: 'play1m' },
     { id: 'rainbow', name: 'Rainbow', medal: 'daily3' },
+    { id: 'wrapped', name: 'Wrapped', medal: 'festive', lock: 'Opens in December' },
   ],
 };

@@ -1191,6 +1191,7 @@ function medalStats(m, r, e = {}, today = dayKey()) {
     practiceSolves: (m.practice && m.practice.solves) || 0,
     practiceFull: (m.practice && m.practice.full) || 0,
     practiceBest: m.practice && m.practice.best && m.practice.best.ms > 0 ? m.practice.best.ms : null,
+    festive: !!m.festive,
   };
 }
 // The medals you've just earned and don't have yet.

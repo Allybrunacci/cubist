@@ -204,8 +204,9 @@ const MEDAL_PAL = { 1: 'bronze', 2: 'white', 3: 'gold' };
 const medalTok = (m, size = 'md', got = true) => `<span class="tok ${size} medal g${m.grade}${got ? '' : ' off'}" aria-hidden="true">${sprImg(m.spr, got ? MEDAL_PAL[m.grade] : 'dim', size === 'sm' ? 22 : 34)}</span>`;
 const styleName = (k, s) => (k === 'body' ? `the ${s.name} cube` : k === 'mat' ? `the ${s.name} mat` : `${s.name} card backs`);
 function medalUnlock(id) {
-  for (const k of ['body', 'mat', 'back']) { const s = STYLES[k].find(x => x.medal === id); if (s) return styleName(k, s); }
-  return '';
+  const got = [];
+  for (const k of ['body', 'mat', 'back']) for (const s of STYLES[k]) if (s.medal === id) got.push(styleName(k, s));
+  return got.length < 2 ? (got[0] || '') : `${got.slice(0, -1).join(', ')} and ${got[got.length - 1]}`;
 }
 function queueMedals(list) { if (list && list.length) UI.medalQ.push(...list); }
 let MEDAL_T = 0;
@@ -1346,7 +1347,7 @@ function scrBook() {
     const group = (k, title) => `<div class="label">${title}</div><div class="style-grid">${STYLES[k].map(s => {
       const open = styleOpen(s), on = SET[k] === s.id;
       return `<button type="button" class="panel style-opt${on ? ' on' : ''}${open ? '' : ' locked'}" data-act="style" data-k="${k}" data-id="${s.id}" aria-pressed="${on}" ${open ? '' : 'aria-disabled="true"'}>
-        ${stylePreview(k, s)}<b class="big">${esc(s.name)}</b><small>${open ? (on ? 'In use' : 'Tap to use') : esc(`Earn ${MEDAL[s.medal].name}`)}</small></button>`;
+        ${stylePreview(k, s)}<b class="big">${esc(s.name)}</b><small>${open ? (on ? 'In use' : 'Tap to use') : esc(s.lock || `Earn ${MEDAL[s.medal].name}`)}</small></button>`;
     }).join('')}</div>`;
     body = `${group('body', 'Cube')}${group('mat', 'Mat')}${group('back', 'Card backs · for packs, dealt face down')}`;
   } else if (t === 'critics') {
@@ -1374,7 +1375,7 @@ function stylePreview(k, s) {
     const cells = cols.map((c, i) => `<rect x="${1 + (i % 3) * 12 + gap / 2}" y="${1 + Math.floor(i / 3) * 12 + gap / 2}" width="${size}" height="${size}" rx="1.4" fill="${COLOURS[c].hex}"/>`).join('');
     return `<svg class="sp-cube" width="44" height="44" viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="4" fill="${s.c}"/>${cells}</svg>`;
   }
-  if (k === 'mat') return `<span class="sp-mat" style="--c:${s.c}" aria-hidden="true"></span>`;
+  if (k === 'mat') return `<span class="sp-mat mat-${s.id}" style="--c:${s.c}" aria-hidden="true"></span>`;
   return `<span class="sp-back back-${s.id}" aria-hidden="true"><span class="cback"></span></span>`;
 }
 // A little flat cube for a pretty pattern: its six faces, lit where the pattern is.
@@ -1552,7 +1553,7 @@ function howtoSheet() {
     <h3 class="big">The Daily Scramble</h3><p>One run a day, on a cube picked by the date: the same cubes, shops and bosses all day, and a new one at midnight (Sydney time). Your best run of the day is kept, and playing day after day builds a streak.</p>
     <h3 class="big">Competition tiers</h3><p>Win a run to open the next tier, from Club to Worlds. Each is harder than the last:</p>
     <ul>${TIERS.map(t => `<li><b>${esc(t.name)}</b>: ${esc(t.text)}</li>`).join('')}</ul>
-    <h3 class="big">Medals and styles</h3><p>There are ${MEDALS.length} medals to earn, bronze, silver and gold. Some unlock a new look: a white, stickerless, carbon or gold cube, a new mat, or new backs for pack cards. Pick them in Collection, under Style.</p>
+    <h3 class="big">Medals and styles</h3><p>There are ${MEDALS.length} medals to earn, bronze, silver and gold. Some unlock a new look: a white, stickerless, carbon, gold or holly cube, a new mat, or new backs for pack cards. Pick them in Collection, under Style.</p>
     <h3 class="big">Puzzles</h3><p>${PUZZLE_COUNT} puzzles, from the title screen. Each cube is a few twists away from a pattern: make it on the front face, then tap Check. Do it in par (the fewest twists) for 3 stars. Solve one to open the next. Your run waits while you play.</p>
     <h3 class="big">Blitz</h3><p>Pick Blitz on the New run screen to play every round against the clock: ${blitzTime(0)} seconds a round, ${blitzTime(2)} for a boss. The clock stops while a play scores. Run out of time and the run is over; win with seconds to spare and you get $1 for every 10.</p>
   </div>`, { label: 'How to play' });
@@ -1663,7 +1664,7 @@ const ACT = {
   style: a => {
     const k = a.dataset.k, s = STYLES[k] && STYLES[k].find(x => x.id === a.dataset.id);
     if (!s) return;
-    if (!styleOpen(s)) { toast(esc(`Earn the ${MEDAL[s.medal].name} medal to use this.`)); sfx('nope'); return; }
+    if (!styleOpen(s)) { toast(esc(s.lock ? `${s.lock}, or from a gift link.` : `Earn the ${MEDAL[s.medal].name} medal to use this.`)); sfx('nope'); return; }
     SET[k] = s.id; saveAll(); applyTheme(); sfx('tap'); render();
   },
   start: () => {

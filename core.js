@@ -133,6 +133,7 @@ function applyTheme() {
   root.classList.toggle('calm', reducedMotion());
   const mat = STYLES.mat.find(s => s.id === SET.mat) || STYLES.mat[0];
   root.style.setProperty('--mat', mat.c);
+  root.dataset.mat = mat.id;
   const tc = document.querySelector('meta[name="theme-color"]');
   if (tc) tc.setAttribute('content', mat.c);
 }
